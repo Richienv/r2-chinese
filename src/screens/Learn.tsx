@@ -1,4 +1,4 @@
-import { lazy } from 'react'
+import { lazy, useMemo } from 'react'
 import { CourseBack, CourseGate } from '../components/CourseChooser'
 import { LearningPath } from '../components/LearningPath'
 import { HskPracticeEntry } from '../components/HskPracticeEntry'
@@ -9,9 +9,13 @@ import { SkipLevelControl } from '../components/SkipLevelModal'
 import '../styles/songs.css'
 import { COURSE_META, useCourse } from '../lib/course'
 import { ALL_SCENES } from '../data/scenes/index.ts'
+import { buildKnownWordSet, evaluateLessonInput } from '../lib/comprehensibleInput'
+import { useCoupleProfile } from '../lib/coupleProfile'
+import { frequencyWeightOf, isCoreSpokenWord } from '../lib/frequencyRank'
 import { t } from '../lib/i18n'
 import type { ExamCourse, ExamMode } from '../lib/jiaochengMidterm'
 import { lessons, teachableVocab, textNodeIndex, textSitting } from '../lib/content'
+import { graduationStatus } from '../lib/srs'
 import {
   NODE_LABEL,
   PATH_NODES,
@@ -52,15 +56,41 @@ export function LessonPath({
   unlockedLesson?: number
   onUnskip?: (lesson: number) => void
 }) {
+  const store = useStore()
+  const { activeId } = useCoupleProfile()
   const skipOpts = { skippedLessons, unlockedLesson }
   const lessonSkipped = !!skippedLessons?.includes(lesson.lesson)
   const lessonOpen = isLessonReached(lesson.lesson, nodeDone, skipOpts)
+  const lessonWords = useMemo(() => teachableVocab(lesson).map((w) => w.zh), [lesson])
+  const knownSet = useMemo(
+    () => buildKnownWordSet({ mastery: store.mastery, cards: store.cards }, activeId),
+    [store.mastery, store.cards, activeId],
+  )
+  const lessonEval = useMemo(
+    () => evaluateLessonInput(lessonWords, knownSet),
+    [lessonWords, knownSet],
+  )
+  const top1000Count = useMemo(
+    () => lessonWords.filter((zh) => isCoreSpokenWord(zh)).length,
+    [lessonWords],
+  )
+  const metaStrip = (
+    <span className="atlas-algo-meta">
+      <span className={`atlas-algo-pill${lessonEval.zone === 'sweet_spot' ? ' is-sweet' : ''}`}>
+        Paham {lessonEval.comprehensionPct}% · {lessonEval.newWordsCount} kata baru
+      </span>
+      {top1000Count > 0 && (
+        <span className="atlas-algo-pill is-core">{top1000Count} kata inti Top 1.000</span>
+      )}
+    </span>
+  )
   return (
     <LearningPath
       fill={fill}
       kicker={`第 ${lesson.lesson} 课 · HSK 4`}
       title={lesson.title.zh}
       subtitle={lesson.title.en}
+      metaStrip={metaStrip}
       open={lessonOpen}
       skipped={lessonSkipped}
       onUnskip={lessonSkipped && onUnskip ? () => onUnskip(lesson.lesson) : undefined}
@@ -113,6 +143,7 @@ export function Learn({
   onOpenSceneHub,
   onOpenReflex,
   onOpenSongs,
+  onPriorityDrill,
   isNodeDone,
 }: {
   onLesson: (lesson: number) => void
@@ -133,13 +164,47 @@ export function Learn({
   onOpenSceneHub?: () => void
   onOpenReflex?: () => void
   onOpenSongs?: () => void
+  onPriorityDrill?: (words: string[], title: string) => void
   isNodeDone?: (lesson: number, node: PathNode) => boolean
 }) {
   const store = useStore()
+  const { activeId } = useCoupleProfile()
   const { course, entered } = useCourse()
   const nodeDone = isNodeDone ?? store.isNodeDone
   const hskSkipOpts = { skippedLessons: store.skippedLessons, unlockedLesson: store.unlockedLesson }
   const current = nextPlayable(nodeDone, hskSkipOpts)
+  const currentLessonObj = useMemo(
+    () => lessons.find((l) => l.lesson === current.lesson) ?? lessons[0],
+    [current.lesson],
+  )
+  const knownWordSet = useMemo(
+    () => buildKnownWordSet({ mastery: store.mastery, cards: store.cards }, activeId),
+    [store.mastery, store.cards, activeId],
+  )
+  const currentLessonWords = useMemo(
+    () => teachableVocab(currentLessonObj).map((w) => w.zh),
+    [currentLessonObj],
+  )
+  const currentLessonEval = useMemo(
+    () => evaluateLessonInput(currentLessonWords, knownWordSet),
+    [currentLessonWords, knownWordSet],
+  )
+  const currentLessonTop1000 = useMemo(
+    () => currentLessonWords.filter((zh) => isCoreSpokenWord(zh)).length,
+    [currentLessonWords],
+  )
+  const hsk4PriorityQueue = useMemo(() => {
+    if (course !== 'hsk4a') return [] as string[]
+    const pool = lessons
+      .filter((l) => l.lesson <= Math.max(current.lesson + 1, store.unlockedLesson ?? 1))
+      .flatMap((l) => teachableVocab(l).map((w) => w.zh))
+    const unique = [...new Set(pool)]
+    const notSafe = unique.filter(
+      (zh) => !graduationStatus(store.cards[zh]).isSafe && store.mastery[zh]?.state !== 'mastered',
+    )
+    const base = notSafe.length >= 4 ? notSafe : unique
+    return base.sort((a, b) => frequencyWeightOf(b) - frequencyWeightOf(a)).slice(0, 8)
+  }, [course, current.lesson, store.unlockedLesson, store.cards, store.mastery])
 
   if (!entered) {
     return (
@@ -223,6 +288,32 @@ export function Learn({
         <BooksLearn onPlay={(part, index) => onBooksPlay?.(part, index)} />
       ) : (
         <>
+          <section className="hsk4-smart-strip" style={{ marginTop: 0, marginBottom: 14 }} aria-label="Algoritma Cerdas HSK 4">
+            <div className="hsk4-smart-top">
+              <div>
+                <span className="hsk4-smart-kicker">ALGORITMA CERDAS · PELAJARAN {currentLessonObj.lesson}</span>
+                <div className="hsk4-smart-metrics">
+                  <span className={`song-comp-label is-zone-${currentLessonEval.zone}`}>
+                    Paham {currentLessonEval.comprehensionPct}% · {currentLessonEval.newWordsCount} kata baru
+                  </span>
+                  <span className="hsk4-smart-dot">·</span>
+                  <span className="hsk4-smart-core">{currentLessonTop1000} kata inti Top 1.000</span>
+                </div>
+              </div>
+            </div>
+            {onPriorityDrill && hsk4PriorityQueue.length > 0 && (
+              <button
+                type="button"
+                className="hsk4-priority-btn"
+                onClick={() =>
+                  onPriorityDrill(hsk4PriorityQueue, 'Kata Paling Sering Dipakai · HSK 4')
+                }
+              >
+                <span>Latih Kata Paling Sering Dipakai Dulu ({hsk4PriorityQueue.length})</span>
+                <span aria-hidden="true">→</span>
+              </button>
+            )}
+          </section>
           <SkipLevelControl
             courseLabel="HSK 4"
             currentLesson={current.lesson}

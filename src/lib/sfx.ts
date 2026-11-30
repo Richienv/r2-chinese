@@ -271,3 +271,17 @@ export function playCombo(streak: number): void {
   )
   if (tier >= 3) haptic('streak')
 }
+
+/** Gentle, quiet Apple-style reveal chime when "What's New" opens (only if audio is unlocked & enabled). */
+export function playUpdateChime(): void {
+  if (!enabled || !ctx || ctx.state !== 'running') return
+  play(
+    [
+      { frequency: 587.33, offset: 0, duration: 0.28, gain: 0.14 },
+      { frequency: 880, offset: 0.075, duration: 0.34, gain: 0.12 },
+      { frequency: 1174.66, offset: 0.15, duration: 0.46, gain: 0.09 },
+      { frequency: 1760, offset: 0.19, duration: 0.24, gain: 0.035, wave: 'triangle' },
+    ],
+    0.11,
+  )
+}

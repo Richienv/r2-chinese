@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties, type For
 import { evaluateBeastProgress, getTrainerAssetSrc, type FlameMeta, type LegendaryBeastTier } from '../lib/beastEngine'
 import { COUPLE_MEMBERS, getPartnerId, useCoupleProfile, type CoupleMemberId } from '../lib/coupleProfile'
 import {
+  collapseDuplicateCoupleEvents,
   fetchCoupleFeed,
   fetchPartnerSnapshot,
   markCoupleFeedSeen,
   postCoupleEvent,
+  resolveCoupleSender,
   type CoupleEvent,
   type PartnerSnapshot,
 } from '../lib/coupleSync'
@@ -278,16 +280,19 @@ export function CoupleComparePanel({
             Belum ada pesan berdua — kirim semangat pertama ke {partner.name}!
           </div>
         ) : (
-          feed.slice(0, 15).map((ev) => (
-            <div key={ev.id} className={`cc-feed-msg${ev.from === activeId ? ' is-mine' : ''}`}>
-              <span>
-                <strong>{names[ev.from]}:</strong> {ev.text}
-              </span>
-              <span style={{ fontSize: 10.5, color: '#64748b', whiteSpace: 'nowrap' }}>
-                {timeAgo(ev.at)}
-              </span>
-            </div>
-          ))
+          collapseDuplicateCoupleEvents(feed).slice(0, 15).map((ev) => {
+            const sender = resolveCoupleSender(ev) ?? 'richie'
+            return (
+              <div key={ev.id} data-sender={sender} className={`cc-feed-msg${sender === activeId ? ' is-mine' : ''}`}>
+                <span>
+                  <strong>{sender === activeId ? `Kamu (${names[sender]})` : names[sender]}:</strong> {ev.text}
+                </span>
+                <span style={{ fontSize: 10.5, color: '#64748b', whiteSpace: 'nowrap' }}>
+                  {timeAgo(ev.at)}
+                </span>
+              </div>
+            )
+          })
         )}
       </div>
     </div>

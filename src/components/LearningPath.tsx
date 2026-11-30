@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { CheckIcon, LockIcon } from './Icons'
 import { t } from '../lib/i18n'
 import { unlockSpeech } from '../lib/speech'
@@ -26,6 +27,8 @@ export interface LearningPathProps {
   onUnskip?: () => void
   /** Where this unit sits in the whole course, e.g. lesson 3 of 10. */
   position?: { index: number; total: number; label: string }
+  /** Optional inline metadata strip (e.g. i+1 comprehension & Top 1.000 core word count). */
+  metaStrip?: ReactNode
 }
 
 function LessonStep({ item, index }: { item: LearningPathItem; index: number }) {
@@ -109,7 +112,7 @@ function PathMap({ items }: { items: LearningPathItem[] }) {
 }
 
 /** Home presents the map and the next step; Materials retains the full, revisitable sequence. */
-export function LearningPath({ kicker, title, subtitle, source, items, open = true, onOpen, fill, skipped, onUnskip, position }: LearningPathProps) {
+export function LearningPath({ kicker, title, subtitle, source, items, open = true, onOpen, fill, skipped, onUnskip, position, metaStrip }: LearningPathProps) {
   const done = items.filter(item => item.state === 'done').length
   const current = items.find(item => item.state === 'current') ?? items.find(item => item.playable)
   const visible = fill && current ? [current] : items
@@ -129,6 +132,7 @@ export function LearningPath({ kicker, title, subtitle, source, items, open = tr
     <h2 className="atlas-title">{title}</h2>
     {subtitle && subtitle !== title && <span className="atlas-subtitle">{subtitle}</span>}
     {source && <span className="atlas-source">{source}</span>}
+    {metaStrip}
     {!fill && (
       <span className="atlas-summary-meta">
         <span>

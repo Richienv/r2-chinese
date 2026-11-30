@@ -1,5 +1,7 @@
 # Handoff: hsk4-r2 — Mandarin Learning App (mobile)
 
+> **Release Notes Policy:** Every user-facing feature or fix pushed to `main` **MUST** follow [`RELEASE_NOTES_RULE.md`](./RELEASE_NOTES_RULE.md) (bump `LATEST_RELEASE_ID` and prepend a release entry in `src/data/whatsNew.ts`).
+
 ## Overview
 hsk4-r2 is a mobile Mandarin-learning app for **intermediate–advanced learners (HSK 4–6)**. It combines a structured HSK course, spaced-repetition review, and real Chinese handwriting practice (live stroke-order) with a warm, encouraging tone. The prototype covers six connected screens plus two full task flows (a lesson and a review session), all with working state.
 

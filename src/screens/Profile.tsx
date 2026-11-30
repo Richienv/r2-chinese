@@ -13,13 +13,21 @@ import {
 import { postCoupleEvent } from '../lib/coupleSync'
 import { LANGUAGES, getLang, setLang, t } from '../lib/i18n'
 import { isAuthEnabled } from '../lib/supabase'
+import { getLatestRelease } from '../lib/whatsNew'
 import { useStore } from '../store/store'
 import '../styles/profile.css'
 
-export function Profile({ onOpenOnboarding }: { onOpenOnboarding?: () => void } = {}) {
+export function Profile({
+  onOpenOnboarding,
+  onOpenWhatsNew,
+}: {
+  onOpenOnboarding?: () => void
+  onOpenWhatsNew?: () => void
+} = {}) {
   const s = useStore()
   const { user, signOut } = useAuth()
   const { activeId, member, names } = useCoupleProfile()
+  const latestRelease = getLatestRelease()
   const [nameDraft, setNameDraft] = useState(member.name)
   useEffect(() => {
     setNameDraft(member.name)
@@ -146,6 +154,15 @@ export function Profile({ onOpenOnboarding }: { onOpenOnboarding?: () => void } 
               onClick={onOpenOnboarding}
             >
               ❓ Buka Panduan Belajar
+            </button>
+          )}
+          {onOpenWhatsNew && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={onOpenWhatsNew}
+            >
+              ✨ Apa yang Baru · {latestRelease.versionShort}
             </button>
           )}
         </div>

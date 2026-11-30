@@ -373,17 +373,59 @@ export function pickSongRecallWords(
   return [...savedFirst, ...richWords, ...fallbackSingles].slice(0, Math.max(3, limit))
 }
 
-/** Find which lyric line is active at a given playback time in seconds. */
+/**
+ * Build iOS Safari & HTTPS Vercel-safe YouTube IFrame playerVars for FULL SONG playback.
+ * Never sets `start` or `end` so full songs play naturally from 0:00 until finish.
+ */
+export function buildYouTubePlayerVars(origin?: string): Record<string, number | string> {
+  const vars: Record<string, number | string> = {
+    enablejsapi: 1,
+    playsinline: 1,
+    rel: 0,
+    controls: 1,
+    modestbranding: 1,
+  }
+  const cleanOrigin =
+    typeof origin === 'string' && origin.trim()
+      ? origin.trim()
+      : typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : ''
+  if (cleanOrigin) vars.origin = cleanOrigin
+  return vars
+}
+
+/** Pick 1 featured song for the Home music-player card, preferring the `i + 1` sweet spot or #1 hit. */
+export function pickFeaturedSongForHome(
+  sources: KnownWordSources,
+  memberId: CoupleMemberId = 'richie',
+): { song: MandarinSong; comp: SongComprehension } {
+  const compById: Record<string, SongComprehension> = {}
+  for (const s of ALL_SONGS) {
+    compById[s.id] = computeSongComprehension(s, sources, memberId)
+  }
+  const ordered = sortSongsForMember(ALL_SONGS, memberId, compById)
+  const song = ordered[0] ?? ALL_SONGS[0]
+  return {
+    song,
+    comp: compById[song.id] ?? computeSongComprehension(song, sources, memberId),
+  }
+}
+
+/** Find which lyric line is active at a given playback time in seconds (stays anchored during instrumental breaks). */
 export function activeLineIndexAt(song: MandarinSong, currentSec: number): number {
+  if (song.lines.length === 0) return 0
+  let latestStarted = -1
   for (let i = 0; i < song.lines.length; i++) {
     const line = song.lines[i]
     if (currentSec >= line.startSec - 0.15 && currentSec < line.endSec) {
       return i
     }
+    if (currentSec >= line.startSec - 0.15) {
+      latestStarted = i
+    }
   }
-  if (currentSec >= (song.lines[song.lines.length - 1]?.endSec ?? 0)) {
-    return song.lines.length - 1
-  }
+  if (latestStarted >= 0) return latestStarted
   return 0
 }
 

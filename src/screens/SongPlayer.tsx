@@ -7,6 +7,7 @@ import { useCoupleProfile } from '../lib/coupleProfile'
 import {
   activeLineIndexAt,
   activeTokenIndexAt,
+  buildYouTubePlayerVars,
   estimateClearLineDurationSec,
   pickSongRecallWords,
   readSongProgress,
@@ -16,7 +17,7 @@ import {
   saveSongWordEntry,
   subscribeSongProgress,
 } from '../lib/songs'
-import { prefetchQueue, speak, speakLines, stopSpeech } from '../lib/speech'
+import { prefetchQueue, speak, speakLines, stopSpeech, unlockSpeech } from '../lib/speech'
 import { useStore } from '../store/store'
 import '../styles/songs.css'
 
@@ -112,10 +113,13 @@ export function SongPlayer({
   const [activeTokenIdx, setActiveTokenIdx] = useState(-1)
   const [clearReadingLineIdx, setClearReadingLineIdx] = useState<number | null>(null)
   const [ytStatus, setYtStatus] = useState<'loading' | 'ready' | 'fallback'>('loading')
+  const [iosTapHint, setIosTapHint] = useState(false)
   const [selectedToken, setSelectedToken] = useState<{ token: SongToken; line: SongLine } | null>(null)
 
   const ytMountRef = useRef<HTMLDivElement>(null)
   const ytPlayerRef = useRef<YtPlayerInstance | null>(null)
+  const hasEnteredPlayingRef = useRef(false)
+  const iosCheckTimerRef = useRef<number | null>(null)
   const lineRefs = useRef<Array<HTMLDivElement | null>>([])
   const loopLineRef = useRef(loopLine)
   loopLineRef.current = loopLine
@@ -127,23 +131,37 @@ export function SongPlayer({
   slowModeRef.current = slowMode
   const clearLineStartPerfRef = useRef(0)
   const ytClockRef = useRef<{ ytSec: number; perfMs: number }>({
-    ytSec: song.chorusStartSec,
+    ytSec: 0,
     perfMs: 0,
   })
 
-  const ttsRate = slowMode ? -35 : 0
+  const ttsRate = slowMode ? -26 : -8
+
+  function clearIosCheckTimer() {
+    if (iosCheckTimerRef.current !== null) {
+      window.clearTimeout(iosCheckTimerRef.current)
+      iosCheckTimerRef.current = null
+    }
+  }
 
   useEffect(() => {
     recordSongPlayed(song.id)
+    setActiveLineIdx(0)
+    setActiveTokenIdx(-1)
+    setIosTapHint(false)
+    hasEnteredPlayingRef.current = false
     return () => {
+      clearIosCheckTimer()
       stopSpeech()
     }
   }, [song.id])
 
-  // Load & mount YouTube IFrame API with graceful fallback to clear Mandarin speech
+  // Load & mount YouTube IFrame API in FULL SONG mode (zero forced start/end cuts, iOS Safari safe)
   useEffect(() => {
     if (sourceMode !== 'youtube') return
     let cancelled = false
+    hasEnteredPlayingRef.current = false
+    setIosTapHint(false)
     setYtStatus('loading')
 
     void loadYouTubeIframeApi()
@@ -154,14 +172,9 @@ export function SongPlayer({
         ytMountRef.current.appendChild(inner)
         const player = new YT.Player(inner, {
           videoId: song.youtubeId,
-          playerVars: {
-            playsinline: 1,
-            rel: 0,
-            modestbranding: 1,
-            start: Math.floor(song.chorusStartSec),
-            end: Math.ceil(song.chorusEndSec),
-            controls: 1,
-          },
+          playerVars: buildYouTubePlayerVars(
+            typeof window !== 'undefined' ? window.location.origin : undefined,
+          ),
           events: {
             onReady: (e) => {
               if (cancelled) return
@@ -172,20 +185,31 @@ export function SongPlayer({
               if (cancelled) return
               // 1 = PLAYING, 2 = PAUSED, 0 = ENDED
               if (e.data === 1) {
+                clearIosCheckTimer()
+                hasEnteredPlayingRef.current = true
+                setIosTapHint(false)
+                // iOS Safari safety: ONLY apply playbackRate AFTER player enters PLAYING state
+                if (slowModeRef.current) {
+                  try {
+                    ytPlayerRef.current?.setPlaybackRate(0.75)
+                  } catch {
+                    /* ignore */
+                  }
+                }
                 setActiveTokenIdx((t) => (t < 0 ? 0 : t))
                 setIsPlaying(true)
               } else if (e.data === 2) {
                 setIsPlaying(false)
               } else if (e.data === 0) {
-                // Auto-loop back to chorus start
-                ytPlayerRef.current?.seekTo(song.chorusStartSec, true)
-                ytPlayerRef.current?.playVideo()
+                // Song finished naturally — stay paused cleanly (never force chorus cut loop)
+                setIsPlaying(false)
+                setActiveTokenIdx(-1)
               }
             },
             onError: () => {
               if (cancelled) return
+              clearIosCheckTimer()
               setYtStatus('fallback')
-              setSourceMode('clear')
               setIsPlaying(false)
             },
           },
@@ -194,13 +218,15 @@ export function SongPlayer({
       })
       .catch(() => {
         if (cancelled) return
+        clearIosCheckTimer()
         setYtStatus('fallback')
-        setSourceMode('clear')
         setIsPlaying(false)
       })
 
     return () => {
       cancelled = true
+      clearIosCheckTimer()
+      hasEnteredPlayingRef.current = false
       try {
         ytPlayerRef.current?.destroy()
       } catch {
@@ -208,16 +234,16 @@ export function SongPlayer({
       }
       ytPlayerRef.current = null
     }
-  }, [song.youtubeId, song.chorusStartSec, song.chorusEndSec, sourceMode])
+  }, [song.youtubeId, sourceMode])
 
-  // Silky 60fps Apple Music Lyrics word-by-word sync + A–B line loop + chorus loop during YouTube playback
+  // Silky 60fps Apple Music Lyrics word-by-word sync across the FULL song (+ optional A–B line loop)
   useEffect(() => {
     if (sourceMode !== 'youtube' || !isPlaying || ytStatus !== 'ready') return
     let rafId = 0
     let lastRawYtSec = -1
     ytClockRef.current = {
-      ytSec: song.lines[activeLineRef.current]?.startSec ?? song.chorusStartSec,
-      perfMs: performance.now(),
+      ytSec: 0,
+      perfMs: 0,
     }
 
     const tick = (nowMs: number) => {
@@ -249,14 +275,6 @@ export function SongPlayer({
           rafId = window.requestAnimationFrame(tick)
           return
         }
-      } else if (cur >= song.chorusEndSec) {
-        p.seekTo(song.chorusStartSec, true)
-        lastRawYtSec = song.chorusStartSec
-        ytClockRef.current = { ytSec: song.chorusStartSec, perfMs: nowMs }
-        if (activeLineRef.current !== 0) setActiveLineIdx(0)
-        if (activeTokenRef.current !== 0) setActiveTokenIdx(0)
-        rafId = window.requestAnimationFrame(tick)
-        return
       }
 
       const nextLine = activeLineIndexAt(song, cur)
@@ -324,6 +342,7 @@ export function SongPlayer({
   }, [activeLineIdx, song.lines, ttsRate])
 
   function pauseAllPlayback() {
+    clearIosCheckTimer()
     stopSpeech()
     try {
       ytPlayerRef.current?.pauseVideo()
@@ -335,7 +354,24 @@ export function SongPlayer({
     setIsPlaying(false)
   }
 
-  function togglePlayChorus() {
+  function scheduleIosAutoplayCheck() {
+    clearIosCheckTimer()
+    iosCheckTimerRef.current = window.setTimeout(() => {
+      let state = -1
+      try {
+        state = ytPlayerRef.current?.getPlayerState() ?? -1
+      } catch {
+        state = -1
+      }
+      // 1 = PLAYING, 3 = BUFFERING
+      if (state !== 1 && state !== 3) {
+        setIosTapHint(true)
+        setIsPlaying(false)
+      }
+    }, 900)
+  }
+
+  function togglePlaySong() {
     if (isPlaying) {
       pauseAllPlayback()
       return
@@ -343,27 +379,29 @@ export function SongPlayer({
     if (sourceMode === 'youtube' && ytStatus === 'ready' && ytPlayerRef.current) {
       stopSpeech()
       setClearReadingLineIdx(null)
-      const startAt = loopLine
-        ? (song.lines[activeLineIdx]?.startSec ?? song.chorusStartSec)
-        : song.chorusStartSec
+      setIosTapHint(false)
       try {
-        ytPlayerRef.current.setPlaybackRate(slowMode ? 0.75 : 1)
-        ytPlayerRef.current.seekTo(startAt, true)
+        // Play naturally from current position (0:00 full song default); only seek if looping 1 line
+        if (loopLine && song.lines[activeLineIdx]) {
+          ytPlayerRef.current.seekTo(song.lines[activeLineIdx].startSec, true)
+        }
+        // NEVER call setPlaybackRate() before PLAYING state on iOS Safari — onStateChange(1) handles it!
         ytPlayerRef.current.playVideo()
-        setActiveTokenIdx(0)
-        setIsPlaying(true)
+        scheduleIosAutoplayCheck()
       } catch {
-        setSourceMode('clear')
+        setIosTapHint(true)
       }
       return
     }
 
-    // Clear Mandarin speech chorus playback (offline-safe & tone-accurate!)
+    // Clear Mandarin speech playback (96kbps Edge Neural TTS — works 100% on iPhone & without YouTube!)
+    unlockSpeech()
+    setIosTapHint(false)
     setIsPlaying(true)
     const linesToSpeak = loopLine && song.lines[activeLineIdx]
       ? [song.lines[activeLineIdx]]
-      : song.lines
-    const startOffset = loopLine ? activeLineIdx : 0
+      : song.lines.slice(activeLineIdx)
+    const startOffset = activeLineIdx
     clearLineStartPerfRef.current = performance.now()
     setClearReadingLineIdx(startOffset)
     setActiveTokenIdx(0)
@@ -386,10 +424,32 @@ export function SongPlayer({
     })
   }
 
+  function handleJumpToChorus() {
+    const chorusIdx = Math.max(0, activeLineIndexAt(song, song.chorusStartSec))
+    setActiveLineIdx(chorusIdx)
+    if (sourceMode === 'youtube' && ytStatus === 'ready' && ytPlayerRef.current) {
+      try {
+        ytPlayerRef.current.seekTo(song.chorusStartSec, true)
+        ytClockRef.current = { ytSec: song.chorusStartSec, perfMs: performance.now() }
+        setActiveTokenIdx(0)
+        if (!isPlaying) {
+          ytPlayerRef.current.playVideo()
+          scheduleIosAutoplayCheck()
+        }
+      } catch {
+        setIosTapHint(true)
+      }
+    } else if (sourceMode === 'clear') {
+      const targetLine = song.lines[chorusIdx]
+      if (targetLine) speakClearLine(targetLine, chorusIdx)
+    }
+  }
+
   function handleSpeedToggle() {
     const nextSlow = !slowMode
     setSlowMode(nextSlow)
-    if (sourceMode === 'youtube' && ytStatus === 'ready' && ytPlayerRef.current) {
+    // iOS Safari safety: only call setPlaybackRate once YouTube player has actually entered PLAYING
+    if (sourceMode === 'youtube' && ytStatus === 'ready' && hasEnteredPlayingRef.current && ytPlayerRef.current) {
       try {
         ytPlayerRef.current.setPlaybackRate(nextSlow ? 0.75 : 1)
       } catch {
@@ -409,7 +469,7 @@ export function SongPlayer({
         setActiveTokenIdx(0)
         if (!isPlaying) {
           ytPlayerRef.current.playVideo()
-          setIsPlaying(true)
+          scheduleIosAutoplayCheck()
         }
       } catch {
         /* ignore */
@@ -418,6 +478,8 @@ export function SongPlayer({
   }
 
   function speakClearLine(line: SongLine, idx: number) {
+    unlockSpeech()
+    clearIosCheckTimer()
     try {
       ytPlayerRef.current?.pauseVideo()
     } catch {
@@ -517,7 +579,7 @@ export function SongPlayer({
       </header>
       <AudioNoticeInline />
 
-      <section className="song-player-deck" aria-label="Pemutar chorus">
+      <section className="song-player-deck" aria-label="Pemutar lagu penuh">
         <div className="song-player-inner">
           <div className="song-mode-row">
             <div className="song-source-tabs" role="tablist" aria-label="Sumber audio">
@@ -539,6 +601,7 @@ export function SongPlayer({
                 aria-selected={sourceMode === 'clear'}
                 className={sourceMode === 'clear' ? 'is-on' : ''}
                 onClick={() => {
+                  unlockSpeech()
                   pauseAllPlayback()
                   setSourceMode('clear')
                 }}
@@ -546,23 +609,56 @@ export function SongPlayer({
                 Baca jelas
               </button>
             </div>
-            <span className="song-row-level">{song.level}</span>
+            <div className="song-mode-right">
+              <a
+                href={`https://www.youtube.com/watch?v=${song.youtubeId}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="song-yt-ext-link"
+              >
+                Buka di YouTube ↗
+              </a>
+              <span className="song-row-level">{song.level}</span>
+            </div>
           </div>
 
           <div className={`song-yt-shell${sourceMode !== 'youtube' ? ' is-hidden' : ''}`}>
             <div ref={ytMountRef} className="song-yt-mount" />
           </div>
 
-          {ytStatus === 'fallback' && sourceMode === 'clear' && (
-            <p className="song-yt-fallback-note">
-              YouTube tidak terjangkau di jaringan ini — otomatis memakai suara Mandarin jelas.
+          {iosTapHint && sourceMode === 'youtube' && (
+            <p className="song-ios-hint" role="status">
+              Ketuk tombol ▶ pada video di atas 1× untuk menyalakan suara di iPhone
             </p>
           )}
 
+          {ytStatus === 'fallback' && sourceMode === 'youtube' && (
+            <div className="song-yt-fallback-bar" role="status">
+              <span>YouTube tidak terjangkau di jaringan ini.</span>
+              <button
+                type="button"
+                className="song-fallback-switch-btn"
+                onClick={() => {
+                  unlockSpeech()
+                  setSourceMode('clear')
+                }}
+              >
+                Putar Baca jelas (TTS)
+              </button>
+            </div>
+          )}
+
           <div className="song-controls-row">
-            <button type="button" className="song-play-btn" onClick={togglePlayChorus}>
+            <button type="button" className="song-play-btn" onClick={togglePlaySong}>
               {isPlaying ? <PauseIcon size={15} /> : <PlayIcon size={15} />}
               <span>{isPlaying ? 'Jeda' : 'Putar'}</span>
+            </button>
+            <button
+              type="button"
+              className="song-ctrl-btn"
+              onClick={handleJumpToChorus}
+            >
+              Lompat ke Reff
             </button>
             <button
               type="button"
@@ -586,7 +682,7 @@ export function SongPlayer({
 
       <main className="song-body">
         <p className="song-lyrics-hint">
-          Ketuk kata mana saja untuk melihat arti dan simpan ke Kata Saya.
+          Lagu penuh · Ketuk kata mana saja untuk melihat arti & simpan ke Kata Saya.
         </p>
 
         <div className="song-lyrics-stream" aria-label="Lirik sinkron">
@@ -594,13 +690,18 @@ export function SongPlayer({
             const active = idx === activeLineIdx
             const karaokeLive = active && (isPlaying || clearReadingLineIdx === idx) && activeTokenIdx >= 0
             return (
-              <div
-                key={line.id}
-                ref={(el) => {
-                  lineRefs.current[idx] = el
-                }}
-                className={`song-lyric-line${active ? ' is-active' : ''}`}
-              >
+              <div key={line.id}>
+                {line.section && (
+                  <div className="song-section-divider" aria-label={`Bagian ${line.section}`}>
+                    <span>{line.section}</span>
+                  </div>
+                )}
+                <div
+                  ref={(el) => {
+                    lineRefs.current[idx] = el
+                  }}
+                  className={`song-lyric-line${active ? ' is-active' : ''}`}
+                >
                 <div className="song-lyric-top">
                   <div className="song-tokens-wrap">
                     {line.tokens.map((tok, ti) => {
@@ -644,6 +745,7 @@ export function SongPlayer({
                 <p className="song-lyric-tr" onClick={() => handleLineJump(idx)}>
                   {line.translationId}
                 </p>
+                </div>
               </div>
             )
           })}
@@ -684,9 +786,10 @@ export function SongPlayer({
               <button
                 type="button"
                 className="scene-mini-audio-btn"
-                onClick={() =>
+                onClick={() => {
+                  unlockSpeech()
                   void speak(selectedToken.token.zh, { rate: -15, key: `song-tok-${selectedToken.token.zh}` })
-                }
+                }}
               >
                 <VolumeIcon size={15} />
                 <span>Dengar nada asli</span>

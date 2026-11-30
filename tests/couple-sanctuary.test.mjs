@@ -8,9 +8,12 @@ import {
   computeTwinFlame,
 } from '../src/lib/couplePlayground.ts'
 import {
+  collapseDuplicateCoupleEvents,
   countUnreadPartnerEvents,
   feedSeenKeyFor,
+  mapApiMessage,
   markCoupleFeedSeen,
+  resolveCoupleSender,
 } from '../src/lib/coupleSync.ts'
 
 function makeResponse() {
@@ -505,4 +508,81 @@ test('Twin Flame, Co-Op Stage unlock, and Smart Context Reminder compute accurat
     twinStreakDays: 0,
   })
   assert.match(remDue.label, /7 kata/)
+})
+
+test('Berdua sender identity never turns Renita into Richie and auto-dedupes repeated messages within 60s', async () => {
+  // 1. Client sender resolution across all wire shapes (senderId only, from only, targetId fallback)
+  assert.equal(resolveCoupleSender({ senderId: 'renita' }), 'renita')
+  assert.equal(resolveCoupleSender({ from: 'renita' }), 'renita')
+  assert.equal(resolveCoupleSender({ senderId: 'richie', targetId: 'renita' }), 'richie')
+  assert.equal(resolveCoupleSender({ targetId: 'richie' }), 'renita')
+
+  const mappedFromServerOnlySenderId = mapApiMessage({
+    id: 'msg-renita-1',
+    senderId: 'renita',
+    targetId: 'richie',
+    kind: 'cheer',
+    text: 'Bangga banget sama progres belajarmu hari ini!',
+    createdAt: 1_796_000_000_000,
+    reactions: {},
+  })
+  assert.equal(mappedFromServerOnlySenderId.from, 'renita')
+  assert.equal(mappedFromServerOnlySenderId.senderId, 'renita')
+
+  // 2. Client collapseDuplicateCoupleEvents hides historical 3x duplicates while preserving distinct senders
+  const collapsed = collapseDuplicateCoupleEvents([
+    { id: 'd3', from: 'renita', senderId: 'renita', kind: 'cheer', text: 'Bangga banget!', at: 1_796_000_005_000 },
+    { id: 'd2', from: 'renita', senderId: 'renita', kind: 'cheer', text: 'Bangga banget!', at: 1_796_000_002_000 },
+    { id: 'd1', from: 'renita', senderId: 'renita', kind: 'cheer', text: 'Bangga banget!', at: 1_796_000_000_000 },
+    { id: 'r1', from: 'richie', senderId: 'richie', kind: 'cheer', text: 'Bangga banget!', at: 1_796_000_001_000 },
+  ])
+  assert.equal(collapsed.length, 2)
+  assert.deepEqual(
+    collapsed.map((e) => e.from).sort(),
+    ['renita', 'richie'],
+  )
+
+  // 3. Server API returns BOTH senderId and from, and auto-deduplicates repeated messages within 60s without explicit dedupeKey
+  const { adapter } = makeMemoryCoupleAdapter()
+  let clock = 1_796_000_200_000
+  const handler = createCoupleHandler(adapter, {
+    env: TEST_VAPID_ENV,
+    now: () => clock,
+    sendNotification: async () => {},
+  })
+
+  const first = await callHandler(handler, 'POST', '/api/couple?action=message', {
+    senderId: 'renita',
+    kind: 'cheer',
+    text: 'Gas terus! Sedikit lagi naik level',
+  })
+  assert.equal(first.status, 200)
+  assert.equal(first.data.message.senderId, 'renita')
+  assert.equal(first.data.message.from, 'renita')
+  assert.equal(first.data.deduplicated, undefined)
+
+  // Same message 3 seconds later -> automatically deduplicated!
+  clock += 3_000
+  const dup = await callHandler(handler, 'POST', '/api/couple?action=message', {
+    from: 'renita',
+    kind: 'cheer',
+    text: 'Gas terus! Sedikit lagi naik level',
+  })
+  assert.equal(dup.status, 200)
+  assert.equal(dup.data.skipped, 'cooldown')
+  assert.equal(dup.data.deduplicated, true)
+
+  // After 61 seconds -> allowed again
+  clock += 61_000
+  const afterWindow = await callHandler(handler, 'POST', '/api/couple?action=message', {
+    from: 'renita',
+    kind: 'cheer',
+    text: 'Gas terus! Sedikit lagi naik level',
+  })
+  assert.equal(afterWindow.status, 200)
+  assert.equal(afterWindow.data.skipped, undefined)
+
+  const room = await callHandler(handler, 'GET', '/api/couple?member=richie')
+  assert.equal(room.data.messages.length, 2)
+  assert.ok(room.data.messages.every((m) => m.senderId === 'renita' && m.from === 'renita'))
 })

@@ -35,6 +35,8 @@ export type CoupleEventKind =
 export interface CoupleEvent {
   id: string
   from: CoupleMemberId
+  /** Explicit alias matching `/api/couple` rows so sender identity never drifts. */
+  senderId?: CoupleMemberId
   kind: CoupleEventKind
   text: string
   zh?: string | null
@@ -195,23 +197,102 @@ export function feedSeenKeyFor(memberId: CoupleMemberId): string {
   return `${FEED_SEEN_PREFIX}${memberId}`
 }
 
+/**
+ * Strictly resolve a message sender from `senderId`, `from`, or `sender_id` (falling back to the inverse of `targetId`).
+ * NEVER silently coerces a Renita message into Richie when only one of `senderId` or `from` is present!
+ */
+export function resolveCoupleSender(raw: unknown): CoupleMemberId | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const direct = [r.senderId, r.from, r.sender_id]
+  for (const cand of direct) {
+    if (typeof cand === 'string') {
+      const clean = cand.trim().toLowerCase()
+      if (clean === 'richie' || clean === 'renita') return clean
+    }
+  }
+  const target = typeof r.targetId === 'string'
+    ? r.targetId.trim().toLowerCase()
+    : typeof r.target_id === 'string'
+      ? r.target_id.trim().toLowerCase()
+      : ''
+  if (target === 'richie') return 'renita'
+  if (target === 'renita') return 'richie'
+  return null
+}
+
+function mergeReactionMaps(
+  a?: Record<string, CoupleMemberId[]>,
+  b?: Record<string, CoupleMemberId[]>,
+): Record<string, CoupleMemberId[]> {
+  const out: Record<string, CoupleMemberId[]> = {}
+  for (const src of [a, b]) {
+    if (!src) continue
+    for (const [emoji, members] of Object.entries(src)) {
+      if (!Array.isArray(members)) continue
+      const set = new Set<CoupleMemberId>(out[emoji] ?? [])
+      for (const m of members) {
+        if (m === 'richie' || m === 'renita') set.add(m)
+      }
+      if (set.size > 0) out[emoji] = [...set]
+    }
+  }
+  return out
+}
+
+/**
+ * Collapse consecutive or near-simultaneous duplicate messages with the same `(sender, kind, normalizedText)`
+ * so historical or accidental rapid-tap duplicates never clutter the Berdua feed.
+ */
+export function collapseDuplicateCoupleEvents(
+  events: readonly CoupleEvent[],
+  windowMs = 120_000,
+): CoupleEvent[] {
+  const sorted = [...events].sort((a, b) => (b.at || 0) - (a.at || 0))
+  const kept: CoupleEvent[] = []
+  for (const ev of sorted) {
+    const sender = resolveCoupleSender(ev)
+    if (!sender) continue
+    const normEv: CoupleEvent = { ...ev, from: sender, senderId: sender }
+    const normText = normEv.text.replace(/\s+/g, ' ').trim().toLowerCase()
+    const matchIdx = kept.findIndex((existing) => {
+      if (existing.from !== normEv.from || existing.kind !== normEv.kind) return false
+      const existingText = existing.text.replace(/\s+/g, ' ').trim().toLowerCase()
+      if (existingText !== normText) return false
+      return Math.abs((existing.at || 0) - (normEv.at || 0)) <= windowMs
+    })
+    if (matchIdx >= 0) {
+      const prev = kept[matchIdx]
+      kept[matchIdx] = {
+        ...prev,
+        reactions: mergeReactionMaps(prev.reactions, normEv.reactions),
+        readAt: prev.readAt ?? normEv.readAt ?? null,
+      }
+      continue
+    }
+    kept.push(normEv)
+  }
+  return kept
+}
+
 export function mergeCoupleEvents(left: CoupleEvent[], right: CoupleEvent[]): CoupleEvent[] {
   const byId = new Map<string, CoupleEvent>()
   for (const ev of [...left, ...right]) {
     if (!ev || typeof ev.id !== 'string' || !ev.id) continue
-    if (ev.from !== 'richie' && ev.from !== 'renita') continue
+    const sender = resolveCoupleSender(ev)
+    if (!sender) continue
     if (typeof ev.text !== 'string' || !ev.text.trim()) continue
-    byId.set(ev.id, ev)
+    byId.set(ev.id, { ...ev, from: sender, senderId: sender })
   }
-  return [...byId.values()]
-    .sort((a, b) => (b.at || 0) - (a.at || 0))
-    .slice(0, MAX_EVENTS)
+  return collapseDuplicateCoupleEvents([...byId.values()]).slice(0, MAX_EVENTS)
 }
 
-function mapApiMessage(m: any): CoupleEvent {
+export function mapApiMessage(m: any): CoupleEvent {
+  const sender = resolveCoupleSender(m) ?? 'richie'
   return {
     id: String(m.id),
-    from: m.senderId === 'renita' ? 'renita' : 'richie',
+    from: sender,
+    senderId: sender,
     kind: (m.kind || 'say') as CoupleEventKind,
     text: String(m.text || ''),
     zh: m.zh ?? null,
@@ -291,14 +372,28 @@ function sandboxSeed(viewer: CoupleMemberId): CoupleRoomSnapshot {
       {
         id: 'sb-1',
         from: partner,
-        kind: 'cheer',
-        text: `${partnerName} kirim semangat: Yuk 10 menit bareng malam ini!`,
+        senderId: partner,
+        kind: 'evolution',
+        text: partner === 'renita' ? 'Naik Lv 6/24 (Dewa): 广寒月神兔! Menuntaskan Unit 1 HSK 1.' : 'Baru selesai 1 sesi HSK 4 hari ini!',
         zh: '我们一起学习吧！',
         pinyin: 'Wǒmen yīqǐ xuéxí ba!',
         meaning: 'Yuk kita belajar bareng!',
         reactions: { '❤️': [partner] },
         readAt: null,
         at: now - 180_000,
+      },
+      {
+        id: 'sb-2',
+        from: viewer,
+        senderId: viewer,
+        kind: 'cheer',
+        text: `Bangga banget sama progres ${partnerName} hari ini! 🌟`,
+        zh: '你真棒！',
+        pinyin: 'Nǐ zhēn bàng!',
+        meaning: 'Kamu keren banget!',
+        reactions: { '🔥': [partner] },
+        readAt: now - 90_000,
+        at: now - 420_000,
       },
     ],
     unreadCount: 1,
@@ -526,7 +621,7 @@ export async function fetchCoupleRoom(
       serverNow: Number(data.serverNow ?? Date.now()),
       weekKey: String(data.weekKey ?? localDayKey()),
       presence: data.presence ?? { me: null, partner: null, partnerOnline: false, partnerPeeking: false },
-      messages: Array.isArray(data.messages) ? data.messages.map(mapApiMessage) : [],
+      messages: Array.isArray(data.messages) ? collapseDuplicateCoupleEvents(data.messages.map(mapApiMessage)) : [],
       unreadCount: Number(data.unreadCount ?? 0),
       envelopes: Array.isArray(data.envelopes) ? data.envelopes : [],
       costudy: data.costudy ?? null,
@@ -599,10 +694,16 @@ export async function sendCoupleMessage(
     cooldownMs?: number
   },
   fetchImpl: typeof fetch = fetch,
-): Promise<{ ok: boolean; message?: CoupleEvent; push?: { configured: boolean; sentCount: number; totalSubscriptions: number } }> {
+): Promise<{
+  ok: boolean
+  deduplicated?: boolean
+  message?: CoupleEvent
+  push?: { configured: boolean; sentCount: number; totalSubscriptions: number }
+}> {
   const localMsg: CoupleEvent = {
     id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     from: input.from,
+    senderId: input.from,
     kind: input.kind,
     text: input.text,
     zh: input.zh ?? null,
@@ -617,6 +718,16 @@ export async function sendCoupleMessage(
 
   if (isQaSandboxMode() || shouldBlockProdCloudSync('couple')) {
     const room = readSandboxRoom(input.from)
+    const recentDup = room.messages.some(
+      (m) =>
+        m.from === input.from &&
+        m.kind === input.kind &&
+        m.text.trim().toLowerCase() === input.text.trim().toLowerCase() &&
+        Date.now() - (m.at || 0) <= 60_000,
+    )
+    if (recentDup) {
+      return { ok: true, deduplicated: true }
+    }
     room.messages = mergeCoupleEvents([localMsg], room.messages)
     if (input.kind === 'study_date' && input.studyDateAt && room.presence.me) {
       room.presence.me.studyDateAt = input.studyDateAt
@@ -630,10 +741,13 @@ export async function sendCoupleMessage(
     const res = await fetchImpl('/api/couple?action=message', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
+      body: JSON.stringify({ ...input, senderId: input.from }),
     })
     const json = (await res.json().catch(() => null)) as any
     if (res.ok && json?.ok) {
+      if (json.skipped === 'cooldown' || json.deduplicated) {
+        return { ok: true, deduplicated: true }
+      }
       return {
         ok: true,
         message: json.message ? mapApiMessage(json.message) : localMsg,
@@ -1051,7 +1165,7 @@ export async function fetchCoupleFeed(
     if (res.ok) {
       const data = (await res.json()) as any
       if (data?.ok && Array.isArray(data.messages)) {
-        return { events: data.messages.map(mapApiMessage), names: getCoupleNames() }
+        return { events: collapseDuplicateCoupleEvents(data.messages.map(mapApiMessage)), names: getCoupleNames() }
       }
     }
   } catch {

@@ -92,3 +92,380 @@ summary.atlas-header::-webkit-details-marker { display:none; }
 [data-member='renita'] .home-quiet-pill { border-color:rgba(219, 39, 119, 0.16); box-shadow:0 3px 10px rgba(219, 39, 119, 0.04); }
 [data-member='renita'] .home-quiet-pill.home-quiet-accent { border-color:rgba(219, 39, 119, 0.28); background:linear-gradient(135deg, #fff1f5 0%, #fce7f3 100%); color:#9d174d; }
 @media(hover:hover) { [data-member='renita'] .home-quiet-pill:hover { border-color:#f9a8d4; box-shadow:0 6px 14px rgba(219, 39, 119, 0.1); } }
+
+/* ===== PILAR 2: FEATURED MUSIC-PLAYER CARD ON HOME (HIGH CONTRAST) ===== */
+.home-music-card {
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 22px;
+  background: linear-gradient(135deg, #062f2a 0%, #0d4b42 56%, #115e59 100%);
+  color: #f0fdfa;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 12px 26px rgba(6, 47, 42, 0.22);
+}
+
+[data-member='renita'] .home-music-card {
+  background: linear-gradient(135deg, #4a0e2e 0%, #7d1847 56%, #9d174d 100%);
+  color: #fff1f6;
+  box-shadow: 0 12px 26px rgba(131, 24, 67, 0.22);
+}
+
+.home-music-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.home-music-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #a7f3d0;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+[data-member='renita'] .home-music-badge {
+  color: #fbcfe8;
+}
+
+.home-music-all-link {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+.home-music-body {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
+.home-music-art {
+  width: 54px;
+  height: 54px;
+  border-radius: 15px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.12);
+  color: #5eead4;
+}
+
+[data-member='renita'] .home-music-art {
+  color: #f9a8d4;
+}
+
+.home-music-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.home-music-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.home-music-title {
+  font-size: 16.5px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: #ffffff;
+}
+
+.home-music-pct {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(94, 234, 212, 0.22);
+  color: #99f6e4;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-member='renita'] .home-music-pct {
+  background: rgba(249, 168, 212, 0.22);
+  color: #fce7f3;
+}
+
+.home-music-artist {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.78);
+  font-weight: 600;
+}
+
+.home-music-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.86);
+  line-height: 1.35;
+}
+
+.home-music-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.home-music-play-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 0;
+  background: #ffffff;
+  color: #064e3b;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+[data-member='renita'] .home-music-play-btn {
+  color: #831843;
+}
+
+.home-music-list-btn {
+  min-height: 38px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: transparent;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* ===== PILAR 3: PRAKTIK REAL-LIFE 2-CARD DISTINCT GRID ===== */
+.home-reallife-section {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.home-pillar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+.home-pillar-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--muted, #64748b);
+  text-transform: uppercase;
+}
+
+.home-reallife-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.home-rl-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 6px;
+  padding: 13px;
+  border-radius: 18px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.home-rl-card.is-scene {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e3a8a;
+}
+
+.home-rl-card.is-reflex {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #78350f;
+}
+
+.home-rl-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.home-rl-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+}
+
+.home-rl-icon.is-scene {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.home-rl-icon.is-reflex {
+  background: #d97706;
+  color: #ffffff;
+}
+
+.home-rl-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-rl-pill.is-scene {
+  background: rgba(37, 99, 235, 0.14);
+  color: #1d4ed8;
+}
+
+.home-rl-pill.is-reflex {
+  background: rgba(217, 119, 6, 0.16);
+  color: #b45309;
+}
+
+.home-rl-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.home-rl-sub {
+  font-size: 11.5px;
+  line-height: 1.35;
+  opacity: 0.82;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ===== PILAR 4: ALAT BANTU CEPAT ===== */
+.home-tools-wrap {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.home-tools-wrap .home-secondary-actions {
+  margin-top: 0;
+}
+
+/* ===== HSK 4 VISIBLE SMART ALGORITHM STRIP ===== */
+.hsk4-smart-strip {
+  margin-top: 14px;
+  padding: 13px 14px;
+  border-radius: 18px;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--accent-line, rgba(15, 118, 110, 0.22));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hsk4-smart-kicker {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--accent, #0f766e);
+  margin-bottom: 3px;
+}
+
+.hsk4-smart-metrics {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.hsk4-smart-dot {
+  color: var(--muted);
+}
+
+.hsk4-smart-core {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.hsk4-priority-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 13px;
+  border-radius: 12px;
+  border: 0;
+  background: var(--accent-soft, #d1fae5);
+  color: var(--accent, #0f766e);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* LessonPath inline i+1 + Top 1.000 meta row */
+.atlas-algo-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.atlas-algo-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--paper, #f1f5f9);
+  color: var(--ink);
+}
+
+.atlas-algo-pill.is-sweet {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.atlas-algo-pill.is-core {
+  background: #fef3c7;
+  color: #92400e;
+}

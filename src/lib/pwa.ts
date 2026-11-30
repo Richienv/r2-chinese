@@ -6,7 +6,14 @@
 import type { CoupleMemberId } from './coupleProfile'
 import { isQaSandboxMode } from './qaSandbox'
 
+export const SW_UPDATE_READY_EVENT = 'yulu:sw-update-ready'
+
 let swRegistrationPromise: Promise<ServiceWorkerRegistration | null> | null = null
+
+function notifySwUpdateReady(): void {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent(SW_UPDATE_READY_EVENT))
+}
 
 export function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
@@ -45,8 +52,19 @@ export function registerServiceWorker(): Promise<ServiceWorkerRegistration | nul
         // Check for SW updates silently without ever forcing a hard page refresh
         void reg.update().catch(() => {})
         if (reg.waiting) {
+          if (navigator.serviceWorker.controller) notifySwUpdateReady()
           reg.waiting.postMessage({ type: 'skip-waiting' })
         }
+        reg.addEventListener('updatefound', () => {
+          const installing = reg.installing
+          if (!installing) return
+          installing.addEventListener('statechange', () => {
+            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+              notifySwUpdateReady()
+              installing.postMessage({ type: 'skip-waiting' })
+            }
+          })
+        })
         return reg
       })
       .catch(() => null)

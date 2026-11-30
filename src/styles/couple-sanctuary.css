@@ -338,6 +338,21 @@
   color: var(--ink, #0f172a);
 }
 
+.cs-card-desc {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.38;
+  color: var(--muted, #64748b);
+  font-weight: 500;
+}
+
+.cs-push-copy-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
 .cs-card-row-head {
   display: flex;
   flex-direction: column;
@@ -632,11 +647,11 @@
   font-weight: 700;
 }
 
-/* Feed */
+/* Feed — 2-side Richie (emerald-teal) vs Renita (warm rose) visual clarity */
 .cs-feed-list {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 10px;
 }
 
 .cs-feed-item {
@@ -644,26 +659,95 @@
   flex-direction: column;
   gap: 7px;
   padding: 11px 12px;
-  border-radius: 14px;
+  border-radius: 16px;
+  width: 92%;
+  max-width: 100%;
   background: var(--paper, #f8fafc);
-  border: 1px solid var(--line, rgba(15, 23, 42, 0.07));
+  border: 1px solid var(--line, rgba(15, 23, 42, 0.08));
 }
 
 .cs-feed-item.is-mine {
-  background: #ffffff;
-  border-color: rgba(5, 150, 105, 0.2);
+  align-self: flex-end;
+  border-bottom-right-radius: 6px;
+}
+
+.cs-feed-item.is-partner {
+  align-self: flex-start;
+  border-bottom-left-radius: 6px;
+}
+
+.cs-feed-item.cs-feed-sender-richie {
+  background: #f0fdf9;
+  border-color: rgba(15, 118, 110, 0.22);
+}
+
+.cs-feed-item.cs-feed-sender-renita {
+  background: #fff5f8;
+  border-color: rgba(190, 24, 93, 0.2);
 }
 
 .cs-feed-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-size: 11.5px;
   color: var(--muted, #475569);
 }
 
+.cs-feed-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cs-feed-avatar {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.cs-feed-avatar.is-richie {
+  background: #0f766e;
+}
+
+.cs-feed-avatar.is-renita {
+  background: #be185d;
+}
+
+.cs-feed-track-pill {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+  letter-spacing: 0.01em;
+}
+
+.cs-feed-track-pill.is-richie {
+  background: rgba(15, 118, 110, 0.12);
+  color: #0f766e;
+}
+
+.cs-feed-track-pill.is-renita {
+  background: rgba(190, 24, 93, 0.12);
+  color: #be185d;
+}
+
+.cs-feed-time {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .cs-feed-meta strong {
   color: var(--ink, #0f172a);
+  font-size: 12.5px;
 }
 
 .cs-feed-text {

@@ -67,9 +67,12 @@ export function CouplePushCard({
   return (
     <section className={`cs-push-card${active ? ' is-active' : ''}`} aria-label="Notifikasi Lock Screen">
       <div className="cs-push-head">
-        <div className="cs-push-copy">
-          <strong>🔔 Notif Lock Screen</strong>
-          {active && <span className="cs-muted-tag">Aktif</span>}
+        <div className="cs-push-copy-col">
+          <div className="cs-push-copy">
+            <strong>🔔 Notifikasi HP</strong>
+            {active && <span className="cs-muted-tag">Aktif</span>}
+          </div>
+          <p className="cs-card-desc">Terima bunyi panggilan & pengingat belajar langsung di layar HP.</p>
         </div>
         <div className="cs-push-actions">
           {!active ? (

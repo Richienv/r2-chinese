@@ -61,6 +61,8 @@ export interface PresenceRow {
 export interface CoupleMessageRow {
   id: string
   senderId: MemberId
+  /** Alias for `senderId` so every client/test reading `.from` or `.senderId` gets the exact same sender. */
+  from?: MemberId
   targetId: MemberId
   kind: string
   text: string
@@ -73,6 +75,8 @@ export interface CoupleMessageRow {
   readAt: number | null
   dedupeKey: string | null
   createdAt: number
+  /** Alias for `createdAt` for uniform timestamp reads. */
+  at?: number
 }
 
 export interface CoupleEnvelopeRow {
@@ -409,6 +413,12 @@ export function createCoupleHandler(
           updatedAt: now,
         }
 
+        const normalizedMessages = messages.map((m) => ({
+          ...m,
+          from: m.senderId,
+          at: m.createdAt,
+        }))
+
         return send(res, 200, {
           ok: true,
           enabled: true,
@@ -420,7 +430,7 @@ export function createCoupleHandler(
             partnerOnline,
             partnerPeeking,
           },
-          messages,
+          messages: normalizedMessages,
           unreadCount,
           envelopes,
           costudy: activeCoStudy,
@@ -492,7 +502,7 @@ export function createCoupleHandler(
 
       // 2. Atomic Message / Cheer / Call / Reminder / Study Date / Auto-Celebration
       if (action === 'message') {
-        const sender = normalizeMember(body.from ?? body.member)
+        const sender = normalizeMember(body.senderId ?? body.from ?? body.member)
         if (!sender) return send(res, 400, { ok: false, error: 'invalid_member' })
         const target = partnerOf(sender)
         const kind = typeof body.kind === 'string' && VALID_KINDS.has(body.kind) ? body.kind : 'say'
@@ -507,7 +517,9 @@ export function createCoupleHandler(
           typeof body.beastLevel === 'number' && Number.isFinite(body.beastLevel)
             ? Math.max(1, Math.min(24, Math.round(body.beastLevel)))
             : null
-        const dedupeKey = cleanText(body.dedupeKey, 120) || null
+        const explicitDedupeKey = cleanText(body.dedupeKey, 120) || null
+        // Auto-dedupe identical messages from the same sender within 60s to prevent tap-spam & double posts.
+        const dedupeKey = explicitDedupeKey ?? `auto:${sender}:${kind}:${text.toLowerCase().slice(0, 96)}`
         const cooldownMs =
           typeof body.cooldownMs === 'number' && Number.isFinite(body.cooldownMs) && body.cooldownMs > 0
             ? body.cooldownMs
@@ -515,18 +527,19 @@ export function createCoupleHandler(
               ? 10 * 60_000
               : kind === 'evolution'
                 ? 365 * 24 * 3600_000
-                : 0
+                : 60_000
 
         if (dedupeKey && cooldownMs > 0) {
           const dup = await adapter.findRecentDedupe(dedupeKey, now - cooldownMs)
           if (dup) {
-            return send(res, 200, { ok: true, skipped: 'cooldown' })
+            return send(res, 200, { ok: true, skipped: 'cooldown', deduplicated: true })
           }
         }
 
-        const msg = await adapter.insertMessage({
+        const inserted = await adapter.insertMessage({
           id: `msg-${now}-${randomUUID().slice(0, 8)}`,
           senderId: sender,
+          from: sender,
           targetId: target,
           kind,
           text,
@@ -539,7 +552,9 @@ export function createCoupleHandler(
           readAt: null,
           dedupeKey,
           createdAt: now,
+          at: now,
         })
+        const msg: CoupleMessageRow = { ...inserted, from: inserted.senderId, at: inserted.createdAt }
 
         // If study_date, also persist upcoming countdown on sender's presence row
         if (kind === 'study_date' && studyDateAt) {
@@ -1146,10 +1161,14 @@ function parseJsonCol<T>(val: unknown, fallback: T): T {
 }
 
 function mapMessageRow(r: any): CoupleMessageRow {
+  const senderId = normalizeMember(r.sender_id ?? r.senderId ?? r.from) ?? 'richie'
+  const targetId = normalizeMember(r.target_id ?? r.targetId) ?? partnerOf(senderId)
+  const createdAt = Number(r.created_at ?? r.createdAt ?? r.at ?? 0)
   return {
     id: String(r.id),
-    senderId: r.sender_id as MemberId,
-    targetId: r.target_id as MemberId,
+    senderId,
+    from: senderId,
+    targetId,
     kind: String(r.kind),
     text: String(r.text),
     zh: r.zh ?? null,
@@ -1160,7 +1179,8 @@ function mapMessageRow(r: any): CoupleMessageRow {
     reactions: parseJsonCol<Record<string, MemberId[]>>(r.reactions, {}),
     readAt: r.read_at != null ? Number(r.read_at) : null,
     dedupeKey: r.dedupe_key ?? null,
-    createdAt: Number(r.created_at ?? 0),
+    createdAt,
+    at: createdAt,
   }
 }
 

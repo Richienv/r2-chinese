@@ -18,7 +18,9 @@ import { SaveStar } from '../components/SaveStar'
 import { StudyMusic } from '../components/StudyMusic'
 import { Writer } from '../components/Writer'
 import { findScenesForWords } from '../data/scenes/index.ts'
+import { buildKnownWordSet, evaluateLessonInput, recommendRealWorldInputForWords } from '../lib/comprehensibleInput'
 import { focusChar, getLesson, sameCharWords } from '../lib/content'
+import { isCoreSpokenWord } from '../lib/frequencyRank'
 import { t } from '../lib/i18n'
 import { clozeQuestion, vocabQuestions, type Question } from '../lib/quiz'
 import { playCorrect, playWrong } from '../lib/sfx'
@@ -26,6 +28,7 @@ import { speakLines, stopSpeech, unlockSpeech } from '../lib/speech'
 import type { GrammarPoint, LessonText, Vocab } from '../lib/types'
 import { LINE_RATE, VOICE, WORD_RATE } from '../lib/voices'
 import { useStore } from '../store/store'
+import '../styles/songs.css'
 
 const XP_PER_LESSON = 40
 
@@ -62,6 +65,7 @@ export function LessonFlow({
   startStep = 0,
   onWords,
   onOpenScene,
+  onOpenSong,
   onClose,
 }: {
   lesson: number
@@ -69,6 +73,7 @@ export function LessonFlow({
   /** open a scoped review over the words just learned */
   onWords?: (words: string[], title: string) => void
   onOpenScene?: (sceneId: string) => void
+  onOpenSong?: (songId: string) => void
   onClose: () => void
 }) {
   const l = useMemo(() => getLesson(lesson), [lesson])
@@ -230,6 +235,7 @@ export function LessonFlow({
           <CompleteView
             lesson={l.lesson}
             onOpenScene={onOpenScene}
+            onOpenSong={onOpenSong}
             onReview={
               onWords ? () => onWords(l.vocab.map((v) => v.zh), t('Review · {title}', { title: l.title.zh })) : undefined
             }
@@ -710,15 +716,33 @@ function CompleteView({
   lesson,
   onReview,
   onOpenScene,
+  onOpenSong,
 }: {
   lesson: number
   onReview?: () => void
   onOpenScene?: (sceneId: string) => void
+  onOpenSong?: (songId: string) => void
 }) {
+  const store = useStore()
   const l = getLesson(lesson)
+  const vocabZhs = useMemo(() => l.vocab.map((v) => v.zh), [l.vocab])
+  const knownSet = useMemo(
+    () => buildKnownWordSet({ mastery: store.mastery, cards: store.cards }, 'richie'),
+    [store.mastery, store.cards],
+  )
+  const lessonEval = useMemo(() => evaluateLessonInput(vocabZhs, knownSet), [vocabZhs, knownSet])
+  const top1000Count = useMemo(() => vocabZhs.filter((zh) => isCoreSpokenWord(zh)).length, [vocabZhs])
+  const realWorldRec = useMemo(
+    () => recommendRealWorldInputForWords(vocabZhs, knownSet, 'richie'),
+    [vocabZhs, knownSet],
+  )
+  const canOpenRec =
+    realWorldRec &&
+    ((realWorldRec.kind === 'scene' && Boolean(onOpenScene)) ||
+      (realWorldRec.kind === 'song' && Boolean(onOpenSong)))
   const linkedSceneMatch = useMemo(
-    () => findScenesForWords(l.vocab.map((v) => v.zh), 'richie')[0] ?? null,
-    [l.vocab],
+    () => findScenesForWords(vocabZhs, 'richie')[0] ?? null,
+    [vocabZhs],
   )
   return (
     <div style={{ textAlign: 'center', paddingTop: 24 }}>
@@ -731,17 +755,37 @@ function CompleteView({
       <p className="sub" style={{ marginTop: 8 }}>
         {l.title.zh} · {l.title.en}
       </p>
-      <div className="row" style={{ justifyContent: 'center', marginTop: 20, flexWrap: 'wrap' }}>
+      <div className="row" style={{ justifyContent: 'center', marginTop: 20, flexWrap: 'wrap', gap: 6 }}>
         <span className="pill-ink">+{XP_PER_LESSON} XP</span>
         <span className="pill-ink">{t('+{n} words', { n: l.vocab.length })}</span>
-        <span className="pill-ink">{t('streak')}</span>
+        <span className="pill-ink">Paham {lessonEval.comprehensionPct}%</span>
+        {top1000Count > 0 && <span className="pill-ink">{top1000Count} kata inti Top 1.000</span>}
       </div>
       {onReview && (
         <button className="btn" style={{ marginTop: 22 }} onClick={onReview}>
           {t('Review these {n} words now', { n: l.vocab.length })}
         </button>
       )}
-      {linkedSceneMatch && (
+      {canOpenRec && realWorldRec ? (
+        <div style={{ textAlign: 'left', marginTop: 18 }}>
+          <button
+            type="button"
+            className="input-loop-rec"
+            onClick={() => {
+              if (realWorldRec.kind === 'scene') onOpenScene?.(realWorldRec.id)
+              else onOpenSong?.(realWorldRec.id)
+            }}
+          >
+            <span className="input-loop-rec-kicker">Langsung pakai di kehidupan nyata</span>
+            <span className="input-loop-rec-main">
+              <strong>{realWorldRec.title}</strong>
+              <span className={`song-comp-label is-zone-${realWorldRec.evaluation.zone}`}>
+                {realWorldRec.evaluation.zoneLabel} · {realWorldRec.subtitle}
+              </span>
+            </span>
+          </button>
+        </div>
+      ) : linkedSceneMatch ? (
         <div style={{ textAlign: 'left', marginTop: 18 }}>
           <SceneBridgeCard
             scene={linkedSceneMatch.scene}
@@ -749,7 +793,7 @@ function CompleteView({
             onOpenScene={onOpenScene}
           />
         </div>
-      )}
+      ) : null}
       <p style={{ fontSize: 12, color: 'var(--muted-3)', marginTop: 16, lineHeight: 1.5 }}>
         {t('All {n} new words from this lesson are now in your review deck.', { n: l.vocab.length })}
       </p>

@@ -105,11 +105,19 @@ import type { Hsk1NodeId } from './lib/hsk1Srs'
 import { CourseProvider } from './lib/course'
 import { CoupleAuthGate } from './components/CoupleAuthGate'
 import { OnboardingModal } from './components/OnboardingModal'
+import { WhatsNewSheet } from './components/WhatsNewSheet'
+import { LATEST_RELEASE_ID, type WhatsNewRoute } from './data/whatsNew'
 import { useCoupleGate } from './lib/coupleAuth'
 import { switchCoupleWorkspace, useCoupleProfile } from './lib/coupleProfile'
+import { SW_UPDATE_READY_EVENT } from './lib/pwa'
 import { isQaSandboxMode, readQaSandboxTrackOverride } from './lib/qaSandbox'
 import { enforceRenitaResetEpoch } from './lib/renitaIsolation'
 import { isOnboardingDone, markOnboardingDone } from './lib/onboarding'
+import {
+  markReleaseSeen,
+  readWhatsNewQueryParam,
+  shouldAutoOpenWhatsNew,
+} from './lib/whatsNew'
 import { DAILY_GOAL, dayKey, load, normalize, useStore, StoreProvider, type Persisted, type PathNode } from './store/store'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
 import { AuthScreen } from './auth/AuthScreen'
@@ -158,6 +166,8 @@ function Shell() {
   const [coupleRoom, setCoupleRoom] = useState<CoupleRoomSnapshot | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
   const [onboardingOpen, setOnboardingOpen] = useState(false)
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false)
+  const [swUpdateReady, setSwUpdateReady] = useState(false)
   const [beastPrefs, setBeastPrefs] = useState(readBeastPrefs)
   const [hsk1Progress, setHsk1Progress] = useState(readHsk1Progress)
   const [evolutionTick, setEvolutionTick] = useState(0)
@@ -300,19 +310,44 @@ function Shell() {
       stopSpeech()
       setRevealPayload(detail)
     }
+    const onSwUpdateReady = () => setSwUpdateReady(true)
     window.addEventListener(LOCAL_PROGRESS_EVENT, bump)
     window.addEventListener(CLOUD_HYDRATED_EVENT, onHydrated)
     window.addEventListener(BEAST_REVEAL_REQUEST_EVENT, onRevealRequest)
+    window.addEventListener(SW_UPDATE_READY_EVENT, onSwUpdateReady)
     const unsubPrefs = subscribeBeastPrefs(setBeastPrefs)
     const unsubHsk1 = subscribeHsk1Progress(setHsk1Progress)
     return () => {
       window.removeEventListener(LOCAL_PROGRESS_EVENT, bump)
       window.removeEventListener(CLOUD_HYDRATED_EVENT, onHydrated)
       window.removeEventListener(BEAST_REVEAL_REQUEST_EVENT, onRevealRequest)
+      window.removeEventListener(SW_UPDATE_READY_EVENT, onSwUpdateReady)
       unsubPrefs()
       unsubHsk1()
     }
   }, [])
+
+  // Auto-open "What's New" once per unseen release (never interrupts onboarding, sessions, or Beast reveal)
+  useEffect(() => {
+    const forceQuery = readWhatsNewQueryParam()
+    if (
+      shouldAutoOpenWhatsNew({
+        memberId: activeId,
+        onboardingOpen,
+        hasActiveOverlay: open,
+        hasRevealOpen: revealPayload !== null,
+        forceQueryParam: forceQuery,
+      })
+    ) {
+      setWhatsNewOpen(true)
+      if (forceQuery && typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search)
+        params.delete('whatsnew')
+        const q = params.toString()
+        window.history.replaceState({}, '', q ? `${window.location.pathname}?${q}` : window.location.pathname)
+      }
+    }
+  }, [activeId, onboardingOpen, open, revealPayload])
 
   // Sudden Pokémon-style reveal mid-study whenever earned XP crosses a new level threshold
   useEffect(() => {
@@ -482,6 +517,49 @@ function Shell() {
     setTab('couple')
   }
 
+  function closeWhatsNew() {
+    markReleaseSeen(activeId, LATEST_RELEASE_ID)
+    setWhatsNewOpen(false)
+    setSwUpdateReady(false)
+  }
+
+  function navigateFromWhatsNew(route: WhatsNewRoute) {
+    markReleaseSeen(activeId, LATEST_RELEASE_ID)
+    setWhatsNewOpen(false)
+    setSwUpdateReady(false)
+    switch (route) {
+      case 'songs':
+        setOverlay({ kind: 'song-hub' })
+        break
+      case 'progress':
+        setOverlay(null)
+        setTab('stats')
+        break
+      case 'learn':
+        setOverlay(null)
+        setTab('learn')
+        break
+      case 'couple':
+        setOverlay(null)
+        openCouple('ping')
+        break
+      case 'scenes':
+        setOverlay({ kind: 'scene-hub' })
+        break
+      case 'reflex':
+        setOverlay({ kind: 'reflex' })
+        break
+      case 'review':
+        setOverlay(member.track === 'hsk1' ? { kind: 'hsk1-recall' } : { kind: 'review' })
+        break
+      case 'home':
+      default:
+        setOverlay(null)
+        setTab('home')
+        break
+    }
+  }
+
   // A tab switch should always land at the top of the new screen.
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 })
@@ -588,6 +666,9 @@ function Shell() {
               onOpenScene={(sceneId) => setOverlay({ kind: 'scene', sceneId })}
               onOpenSceneHub={() => setOverlay({ kind: 'scene-hub' })}
               onOpenReflex={() => setOverlay({ kind: 'reflex' })}
+              onOpenSongs={() => setOverlay({ kind: 'song-hub' })}
+              onOpenSong={(songId) => setOverlay({ kind: 'song', songId })}
+              onPriorityDrill={(words, title) => setOverlay({ kind: 'review', words, title })}
               coupleRoom={coupleRoom}
             />
           )}
@@ -623,6 +704,7 @@ function Shell() {
               onOpenSceneHub={() => setOverlay({ kind: 'scene-hub' })}
               onOpenReflex={() => setOverlay({ kind: 'reflex' })}
               onOpenSongs={() => setOverlay({ kind: 'song-hub' })}
+              onPriorityDrill={(words, title) => setOverlay({ kind: 'review', words, title })}
               isNodeDone={(lesson, node) => store.isNodeDone(lesson, node)}
             />
           )}
@@ -634,7 +716,12 @@ function Shell() {
               onOpenCouple={() => openCouple('ping')}
             />
           )}
-          {tab === 'profile' && <Profile onOpenOnboarding={() => setOnboardingOpen(true)} />}
+          {tab === 'profile' && (
+            <Profile
+              onOpenOnboarding={() => setOnboardingOpen(true)}
+              onOpenWhatsNew={() => setWhatsNewOpen(true)}
+            />
+          )}
         </Suspense>
       </main>
 
@@ -663,6 +750,7 @@ function Shell() {
             startStep={overlay.startStep}
             onWords={(words, title) => setOverlay({ kind: 'review', words, title })}
             onOpenScene={(sceneId) => setOverlay({ kind: 'scene', sceneId })}
+            onOpenSong={(songId) => setOverlay({ kind: 'song', songId })}
             onClose={closeOverlay}
           />
         )}
@@ -842,6 +930,23 @@ function Shell() {
           markOnboardingDone(activeId)
           setOnboardingOpen(false)
         }}
+      />
+      {swUpdateReady && !whatsNewOpen && !onboardingOpen && !open && !revealPayload && (
+        <button
+          type="button"
+          className="wn-update-pill"
+          onClick={() => {
+            setSwUpdateReady(false)
+            setWhatsNewOpen(true)
+          }}
+        >
+          <span>✨ Pembaruan siap · Ketuk untuk lihat</span>
+        </button>
+      )}
+      <WhatsNewSheet
+        open={whatsNewOpen && !revealPayload}
+        onClose={closeWhatsNew}
+        onNavigate={navigateFromWhatsNew}
       />
       <BeastRevealOverlay
         payload={revealPayload}

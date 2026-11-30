@@ -21,11 +21,13 @@ import {
 } from '../lib/couplePlayground'
 import { COUPLE_MEMBERS, getPartnerId, useCoupleProfile } from '../lib/coupleProfile'
 import {
+  collapseDuplicateCoupleEvents,
   createCoupleEnvelope,
   fetchCoupleRoom,
   fetchPartnerSnapshot,
   isSandboxCoupleMode,
   markCoupleMessagesRead,
+  resolveCoupleSender,
   selectCoupleStage,
   sendCoupleMessage,
   sendCouplePresence,
@@ -425,8 +427,22 @@ export function Couple({
   const voicePrompts = VOICE_PROMPTS[activeId]
   const activeVoicePrompt = voicePrompts[voicePromptIdx % voicePrompts.length]
 
-  // --- ACTIONS ---
+  // --- ACTIONS (with client double-tap guard + backend 60s dedupe) ---
+  const lastSentRef = useRef<Map<string, number>>(new Map())
+
+  function isRapidDuplicate(sig: string): boolean {
+    const prev = lastSentRef.current.get(sig) ?? 0
+    if (Date.now() - prev < 3500) return true
+    lastSentRef.current.set(sig, Date.now())
+    return false
+  }
+
   async function handleCallPartner() {
+    if (busyAction) return
+    if (isRapidDuplicate(`call:${activeId}`)) {
+      showToast('Panggilan baru saja dikirim')
+      return
+    }
     setBusyAction('call')
     try {
       const res = await sendCoupleMessage({
@@ -439,7 +455,7 @@ export function Couple({
       })
       if (res.ok) {
         playCorrect()
-        showToast(`🔔 Memanggil ${partner.name}`)
+        showToast(res.deduplicated ? `Baru saja memanggil ${partner.name} · tunggu 1 menit` : `🔔 Memanggil ${partner.name}`)
         await refreshAll()
       }
     } finally {
@@ -448,6 +464,11 @@ export function Couple({
   }
 
   async function handleSendSmartReminder() {
+    if (busyAction) return
+    if (isRapidDuplicate(`smart:${activeId}:${smartReminder.text}`)) {
+      showToast('Pengingat baru saja dikirim')
+      return
+    }
     setBusyAction('smart')
     try {
       const res = await sendCoupleMessage({
@@ -460,7 +481,7 @@ export function Couple({
       })
       if (res.ok) {
         playCorrect()
-        showToast(`⏰ Terkirim ke ${partner.name}`)
+        showToast(res.deduplicated ? 'Pengingat serupa baru saja dikirim' : `⏰ Terkirim ke ${partner.name}`)
         await refreshAll()
       }
     } finally {
@@ -469,6 +490,11 @@ export function Couple({
   }
 
   async function handleSendPreset(preset: (typeof BILINGUAL_PRESETS)[number]) {
+    if (busyAction) return
+    if (isRapidDuplicate(`preset:${activeId}:${preset.id}`)) {
+      showToast('Pesan serupa baru saja dikirim')
+      return
+    }
     setBusyAction(`preset-${preset.id}`)
     try {
       const res = await sendCoupleMessage({
@@ -481,7 +507,7 @@ export function Couple({
       })
       if (res.ok) {
         playCorrect()
-        showToast(`Terkirim: ${preset.zh}`)
+        showToast(res.deduplicated ? 'Pesan sama baru saja terkirim (tunggu 1 menit)' : `Terkirim: ${preset.zh}`)
         await refreshAll()
       }
     } finally {
@@ -493,6 +519,10 @@ export function Couple({
     e.preventDefault()
     const clean = messageText.trim()
     if (!clean || busyAction) return
+    if (isRapidDuplicate(`say:${activeId}:${clean.toLowerCase()}`)) {
+      showToast('Pesan sama baru saja dikirim')
+      return
+    }
     setBusyAction('send')
     try {
       const res = await sendCoupleMessage({
@@ -503,7 +533,7 @@ export function Couple({
       if (res.ok) {
         playCorrect()
         setMessageText('')
-        showToast('Terkirim')
+        showToast(res.deduplicated ? 'Pesan sama baru saja terkirim' : 'Terkirim')
         await refreshAll()
       }
     } finally {
@@ -512,6 +542,11 @@ export function Couple({
   }
 
   async function handleSetStudyDate(targetMs: number, label: string) {
+    if (busyAction) return
+    if (isRapidDuplicate(`date:${activeId}:${label}`)) {
+      showToast('Janjian baru saja dibuat')
+      return
+    }
     setBusyAction('date')
     try {
       const res = await sendCoupleMessage({
@@ -525,7 +560,7 @@ export function Couple({
       })
       if (res.ok) {
         playCorrect()
-        showToast(`🗓️ Janjian ${label}`)
+        showToast(res.deduplicated ? `Janjian ${label} sudah aktif` : `🗓️ Janjian ${label}`)
         await refreshAll()
       }
     } finally {
@@ -873,6 +908,10 @@ export function Couple({
       ? Boolean(activeCoStudy.richieJoinedAt)
       : Boolean(activeCoStudy.renitaJoinedAt)
     : false
+  const visibleFeedMessages = useMemo(
+    () => collapseDuplicateCoupleEvents(room?.messages ?? []).slice(0, 18),
+    [room?.messages],
+  )
 
   return (
     <div className="stack-page couple-page" onPointerDown={() => unlockSpeech()}>
@@ -989,6 +1028,12 @@ export function Couple({
       {subTab === 'ping' && (
         <div className="cs-panel-stack">
           <section className="cs-card">
+            <div className="cs-card-head">
+              <div>
+                <h3>💬 Panggil & Kirim Semangat</h3>
+                <p className="cs-card-desc">Ketuk pesan Mandarin atau tulis sendiri untuk langsung kirim ke {partner.name}.</p>
+              </div>
+            </div>
             <div className="cs-card-row-head">
               <div className="cs-mode-pills" role="group" aria-label="Mode">
                 {PING_MODES.map((m) => (
@@ -1007,7 +1052,7 @@ export function Couple({
               <button
                 type="button"
                 className="cs-smart-pill"
-                disabled={busyAction === 'smart'}
+                disabled={busyAction !== null}
                 onClick={() => void handleSendSmartReminder()}
                 title={smartReminder.text}
               >
@@ -1021,7 +1066,7 @@ export function Couple({
                   <button
                     type="button"
                     className="cs-preset-main"
-                    disabled={busyAction === `preset-${preset.id}`}
+                    disabled={busyAction !== null}
                     onClick={() => void handleSendPreset(preset)}
                   >
                     <strong lang="zh-CN">{preset.zh}</strong>
@@ -1051,7 +1096,7 @@ export function Couple({
               <button
                 type="submit"
                 className="cs-btn-primary-sm"
-                disabled={!messageText.trim() || busyAction === 'send'}
+                disabled={!messageText.trim() || busyAction !== null}
               >
                 Kirim
               </button>
@@ -1060,22 +1105,25 @@ export function Couple({
 
           <section className="cs-card cs-compact-card">
             <div className="cs-card-head">
-              <h3>🗓️ Janjian</h3>
+              <div>
+                <h3>🗓️ Janjian Belajar</h3>
+                <p className="cs-card-desc">Pilih jam belajar bareng agar muncul hitung mundur di layar kalian.</p>
+              </div>
               {activeStudyDate && (
                 <span className="cs-date-pill">{formatStudyDateShort(activeStudyDate, nowTick)}</span>
               )}
             </div>
             <div className="cs-chip-row">
-              <button type="button" className="cs-chip-btn" disabled={busyAction === 'date'} onClick={() => void handleSetStudyDate(Date.now() + 15 * 60_000, '+15m')}>
+              <button type="button" className="cs-chip-btn" disabled={busyAction !== null} onClick={() => void handleSetStudyDate(Date.now() + 15 * 60_000, '+15m')}>
                 +15m
               </button>
-              <button type="button" className="cs-chip-btn" disabled={busyAction === 'date'} onClick={() => void handleSetStudyDate(Date.now() + 30 * 60_000, '+30m')}>
+              <button type="button" className="cs-chip-btn" disabled={busyAction !== null} onClick={() => void handleSetStudyDate(Date.now() + 30 * 60_000, '+30m')}>
                 +30m
               </button>
-              <button type="button" className="cs-chip-btn" disabled={busyAction === 'date'} onClick={() => void handleSetStudyDate(nextClockTimestamp(20, 30), '20:30')}>
+              <button type="button" className="cs-chip-btn" disabled={busyAction !== null} onClick={() => void handleSetStudyDate(nextClockTimestamp(20, 30), '20:30')}>
                 20:30
               </button>
-              <button type="button" className="cs-chip-btn" disabled={busyAction === 'date'} onClick={() => void handleSetStudyDate(nextClockTimestamp(21, 0), '21:00')}>
+              <button type="button" className="cs-chip-btn" disabled={busyAction !== null} onClick={() => void handleSetStudyDate(nextClockTimestamp(21, 0), '21:00')}>
                 21:00
               </button>
             </div>
@@ -1085,21 +1133,38 @@ export function Couple({
 
           <section className="cs-card" aria-label="Feed">
             <div className="cs-card-head">
-              <h3>Feed</h3>
-              <span className="cs-muted-tag">{room?.messages.length ?? 0}</span>
+              <div>
+                <h3>Feed Berdua</h3>
+                <p className="cs-card-desc">Kiri untuk {partner.name}, kanan untuk kamu ({names[activeId]}).</p>
+              </div>
+              <span className="cs-muted-tag">{visibleFeedMessages.length}</span>
             </div>
 
-            {!room || room.messages.length === 0 ? (
+            {visibleFeedMessages.length === 0 ? (
               <p className="cs-empty-copy">Belum ada pesan.</p>
             ) : (
               <div className="cs-feed-list">
-                {room.messages.slice(0, 18).map((ev) => {
-                  const isMine = ev.from === activeId
+                {visibleFeedMessages.map((ev) => {
+                  const sender = resolveCoupleSender(ev) ?? 'richie'
+                  const isMine = sender === activeId
+                  const senderName = names[sender]
+                  const senderTrack = COUPLE_MEMBERS[sender].track === 'hsk4' ? 'HSK 4' : 'HSK 1'
+                  const initial = sender === 'renita' ? 'Re' : 'Ri'
                   return (
-                    <article key={ev.id} className={`cs-feed-item${isMine ? ' is-mine' : ''}`}>
+                    <article
+                      key={ev.id}
+                      data-sender={sender}
+                      className={`cs-feed-item cs-feed-sender-${sender}${isMine ? ' is-mine' : ' is-partner'}`}
+                    >
                       <div className="cs-feed-meta">
-                        <strong>{kindEmoji(ev.kind)} {names[ev.from]}</strong>
-                        <span>{formatAgo(ev.at, nowTick)}</span>
+                        <div className="cs-feed-who">
+                          <span className={`cs-feed-avatar is-${sender}`} aria-hidden="true">{initial}</span>
+                          <strong>
+                            {isMine ? `Kamu (${senderName})` : senderName}
+                          </strong>
+                          <span className={`cs-feed-track-pill is-${sender}`}>{senderTrack}</span>
+                        </div>
+                        <span className="cs-feed-time">{kindEmoji(ev.kind)} {formatAgo(ev.at, nowTick)}</span>
                       </div>
                       <p className="cs-feed-text">{ev.text}</p>
                       {ev.zh && (
@@ -1151,7 +1216,10 @@ export function Couple({
           {/* Amplop Kata */}
           <section className="cs-card">
             <div className="cs-card-head">
-              <h3>🧧 Amplop Kata</h3>
+              <div>
+                <h3>🧧 Amplop Kata</h3>
+                <p className="cs-card-desc">Kirim kata Mandarin berhadiah pesan rahasia atau kuis tantangan.</p>
+              </div>
               <div className="cs-mini-switch">
                 <button
                   type="button"
@@ -1272,7 +1340,10 @@ export function Couple({
           {/* Belajar Bareng */}
           <section className="cs-card">
             <div className="cs-card-head">
-              <h3>🎧 Belajar Bareng</h3>
+              <div>
+                <h3>🎧 Belajar Bareng</h3>
+                <p className="cs-card-desc">Timer fokus & musik sinkron berdua, tuntas dapat +50 XP.</p>
+              </div>
               {activeCoStudy && <span className="cs-clock-badge">{formatClock(coStudyRemainingSec)}</span>}
             </div>
 
@@ -1371,7 +1442,10 @@ export function Couple({
           {/* Cek Nada (10d) */}
           <section className="cs-card">
             <div className="cs-card-head">
-              <h3>🎙️ Cek Nada</h3>
+              <div>
+                <h3>🎙️ Cek Nada</h3>
+                <p className="cs-card-desc">Rekam ucapan 10 detik biar {partner.name} bantu cek nadamu.</p>
+              </div>
               <span className="cs-muted-tag">10d</span>
             </div>
 
@@ -1471,7 +1545,10 @@ export function Couple({
         <div className="cs-panel-stack">
           <section className="cs-card">
             <div className="cs-card-head">
-              <h3>Misi Minggu Ini</h3>
+              <div>
+                <h3>Misi Minggu Ini</h3>
+                <p className="cs-card-desc">Kumpulkan langkah belajar berdua untuk membuka tema panggung baru.</p>
+              </div>
               <span className="cs-score-tag">
                 {coopProgress.totalSteps} / {coopProgress.weeklyGoal}
               </span>
@@ -1514,7 +1591,10 @@ export function Couple({
 
           <section className="cs-card cs-compact-card">
             <div className="cs-card-head">
-              <h3>🛡️ Api Penyelamat</h3>
+              <div>
+                <h3>🛡️ Rescue Streak</h3>
+                <p className="cs-card-desc">Kirim misi kilat 3 kartu (60 detik) biar streak {partner.name} tetap aman.</p>
+              </div>
               <span className="cs-muted-tag">3 kartu · 60d</span>
             </div>
 

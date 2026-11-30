@@ -12,11 +12,13 @@ import {
   SONGS_STORAGE_KEY,
   activeLineIndexAt,
   activeTokenIndexAt,
+  buildYouTubePlayerVars,
   computeSongComprehension,
   estimateClearLineDurationSec,
   filterSongs,
   hydrateSavedSongWords,
   normalizeSongProgress,
+  pickFeaturedSongForHome,
   pickSongRecallWords,
   sortSongsForMember,
 } from '../src/lib/songs.ts'
@@ -59,9 +61,9 @@ test('5 mandatory viral songs lead ALL_SONGS with verified 11-char YouTube IDs, 
 
     assert.ok(song.chorusStartSec >= 0 && song.chorusEndSec > song.chorusStartSec, `${song.id} chorus bounds`)
     const chorusLen = song.chorusEndSec - song.chorusStartSec
-    assert.ok(chorusLen >= 12 && chorusLen <= 55, `${song.id} chorus length (${chorusLen}s) should be a focused hook`)
+    assert.ok(chorusLen >= 12 && chorusLen <= 75, `${song.id} chorus length (${chorusLen}s) should be a valid chorus window`)
 
-    assert.ok(song.lines.length >= 4, `${song.id} should have at least 4 synced chorus lines`)
+    assert.ok(song.lines.length >= 4, `${song.id} should have at least 4 synced lines`)
     let prevStart = -1
     for (const line of song.lines) {
       assert.ok(line.startSec >= prevStart, `${song.id}:${line.id} monotonic startSec`)
@@ -193,11 +195,42 @@ test('pickSongRecallWords prioritizes saved words and hydrateSavedSongWords pass
   assert.equal(prox.zone, 'exact')
 })
 
-test('activeLineIndexAt and activeTokenIndexAt sweep cleanly per word (weighted Hanzi + optional atSec) and respect reduced motion', () => {
+test('activeLineIndexAt, activeTokenIndexAt, and buildYouTubePlayerVars support full songs and iOS Safari playback', () => {
   const luolei = SONGS_BY_ID['luolei']
+  assert.ok(luolei.lines.length >= 8, 'luolei expanded to full song lyrics')
+  assert.ok(luolei.lines.some((l) => l.section), 'full song lines include section markers')
+
+  // Full-song flagship tracks carry multi-section lyrics across full track duration
+  for (const id of ['luolei', 'jiana-lihun', 'huitoukan', 'guole-jitian', 'nide-daan', 'gaobai-qiqiu', 'houlai', 'yueliang', 'qingtian']) {
+    const s = SONGS_BY_ID[id]
+    assert.ok(s.lines.length >= 7, `${id} should have full-song lyrics (>= 7 lines), got ${s.lines.length}`)
+    assert.ok(s.lines.some((l) => l.section), `${id} should carry section labels`)
+    assert.ok((s.durationSec ?? 0) >= 180, `${id} should declare full track durationSec >= 180s`)
+  }
+
+  // iOS Safari YouTube player vars: enablejsapi + origin + playsinline + controls, ZERO forced start/end cuts!
+  const ytVars = buildYouTubePlayerVars('https://yulu.trolive.id')
+  assert.equal(ytVars.enablejsapi, 1)
+  assert.equal(ytVars.origin, 'https://yulu.trolive.id')
+  assert.equal(ytVars.playsinline, 1)
+  assert.equal(ytVars.controls, 1)
+  assert.equal(ytVars.rel, 0)
+  assert.equal('start' in ytVars, false)
+  assert.equal('end' in ytVars, false)
+
   assert.equal(activeLineIndexAt(luolei, luolei.lines[0].startSec), 0)
   assert.equal(activeLineIndexAt(luolei, luolei.lines[2].startSec + 0.5), 2)
-  assert.equal(activeLineIndexAt(luolei, luolei.chorusEndSec + 5), luolei.lines.length - 1)
+  assert.equal(
+    activeLineIndexAt(luolei, luolei.lines[luolei.lines.length - 1].endSec + 5),
+    luolei.lines.length - 1,
+  )
+  // Stays anchored on previous line during instrumental gaps (never snaps back to 0)
+  const midIdx = activeLineIndexAt(luolei, luolei.chorusEndSec + 5)
+  assert.ok(midIdx > 0 && midIdx < luolei.lines.length)
+
+  // Featured home music card picks a valid song with live comprehension score
+  const featured = pickFeaturedSongForHome({}, 'richie')
+  assert.ok(featured.song && typeof featured.comp.comprehensionPct === 'number')
 
   const line0 = luolei.lines[0] // 我真的 (3) | 特别 (2) | 爱你 (2) across 1.5..3.1
   assert.equal(activeTokenIndexAt(line0, line0.startSec), 0)
@@ -235,7 +268,7 @@ test('songs persistence is strictly additive and songs.css obeys calm layout + r
   assert.match(css, /prefers-reduced-motion:\s*reduce/)
 })
 
-test('SSR guard: Home untouched, Learn has Belajar Lewat Lagu, SongPlayer renders inline chunk glosses + Renita Pinyin-First', async () => {
+test('SSR guard: Home displays Featured Music Card + 4 pillars + HSK 4 Smart Strip, SongPlayer renders full song controls', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'yulu-songs-ssr-'))
   try {
     const result = await build({
@@ -298,6 +331,11 @@ test('SSR guard: Home untouched, Learn has Belajar Lewat Lagu, SongPlayer render
                     onTrail={() => {}}
                     onJiayinSession={() => {}}
                     onProgress={() => {}}
+                    onOpenSongs={() => {}}
+                    onOpenSong={() => {}}
+                    onOpenScene={() => {}}
+                    onOpenReflex={() => {}}
+                    onPriorityDrill={() => {}}
                   />
                 </StoreProvider></CourseProvider></AuthProvider>
               );
@@ -382,14 +420,22 @@ test('SSR guard: Home untouched, Learn has Belajar Lewat Lagu, SongPlayer render
     assert.equal(vocabCheck.bi?.id, 'meneteskan air mata')
     assert.equal(vocabCheck.bi?.en, 'shed tears')
 
-    // Home stays 100% clean — NO Belajar Lewat Lagu & NO Cakupan obrolan harian on Home!
-    assert.doesNotMatch(homeHtml, /Belajar Lewat Lagu/)
+    // Home displays Featured Music Card + Real-Life pillars + HSK 4 Smart Strip (and keeps Cakupan obrolan harian in Progress)
+    assert.match(homeHtml, /LAGU CHINA FULL/)
+    assert.match(homeHtml, /home-music-card/)
+    assert.match(homeHtml, /PRAKTIK REAL-LIFE/)
+    assert.match(homeHtml, /Adegan Nyata/)
+    assert.match(homeHtml, /Refleks 60 dtk/)
+    assert.match(homeHtml, /ALAT BANTU CEPAT/)
+    assert.match(homeHtml, /kata inti Top 1\.000/)
+    assert.match(homeHtml, /Latih Kata Paling Sering Dipakai Dulu/)
     assert.doesNotMatch(homeHtml, /learn-song-entry/)
     assert.doesNotMatch(homeHtml, /Cakupan obrolan harian/)
 
-    // Learn (Materi) shows the 1 calm side-feature entry
+    // Learn (Materi) shows Belajar Lewat Lagu + HSK 4 i+1 & Top 1.000 pills
     assert.match(learnHtml, /Belajar Lewat Lagu/)
     assert.match(learnHtml, /Mini-series · Lagu China viral/)
+    assert.match(learnHtml, /kata inti Top 1\.000/)
 
     // SongHub renders top 5 hits, filters, % Paham + zone labels, NO profile badge
     assert.match(hubHtml, /落泪 \(Falling Tears\)/)
@@ -400,13 +446,15 @@ test('SSR guard: Home untouched, Learn has Belajar Lewat Lagu, SongPlayer render
     assert.match(hubHtml, /Paham \d+%/)
     assert.doesNotMatch(hubHtml, /member-badge-pill/)
 
-    // SongPlayer renders clean header, hybrid controls, active-line inline chunk glosses, NO profile badge
+    // SongPlayer renders clean header, full-song controls (Lompat ke Reff, Buka di YouTube), inline chunk glosses, NO profile badge
     assert.match(playerHtml, /落泪 \(Falling Tears\)/)
     assert.match(playerHtml, /song-token-gloss/)
     assert.match(playerHtml, /aku sungguh/)
     assert.match(playerHtml, /mencintaimu/)
     assert.match(playerHtml, /Lagu asli/)
     assert.match(playerHtml, /Baca jelas/)
+    assert.match(playerHtml, /Lompat ke Reff/)
+    assert.match(playerHtml, /Buka di YouTube/)
     assert.match(playerHtml, /Latih \d+ Kata Lagu Ini/)
     assert.doesNotMatch(playerHtml, /member-badge-pill/)
 

@@ -26,6 +26,8 @@ export interface SongToken {
 
 export interface SongLine {
   id: string
+  /** Optional Apple Music-style song section marker shown above the first line of a section. */
+  section?: 'Intro' | 'Verse 1' | 'Pre-Chorus' | 'Chorus' | 'Verse 2' | 'Bridge' | 'Outro'
   startSec: number
   endSec: number
   zh: string
@@ -46,9 +48,12 @@ export interface MandarinSong {
   beginnerFriendly: boolean
   /** Official embeddable YouTube video ID (verified via YouTube oEmbed + playableInEmbed). */
   youtubeId: string
+  /** Full track duration in seconds (optional metadata for UI display). */
+  durationSec?: number
+  /** Optional timestamp where the iconic chorus/reff starts (used only when user taps "Lompat ke Reff"). */
   chorusStartSec: number
   chorusEndSec: number
-  /** Concise 1-line note on why this hook is great to learn. */
+  /** Concise 1-line note on why this song is great to learn. */
   blurbId: string
   lines: SongLine[]
 }

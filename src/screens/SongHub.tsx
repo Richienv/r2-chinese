@@ -70,11 +70,11 @@ export function SongHub({
 
       <main className="song-body">
         <div className="song-hub-intro">
-          <h1>Chorus lagu China pilihan</h1>
+          <h1>Lagu China full pilihan</h1>
           <p>
             {activeId === 'renita'
-              ? 'Dengar chorus pendek dengan Pinyin di depan. Ketuk kata apa saja untuk tahu artinya.'
-              : 'Potongan 25–45 detik lagu viral & KTV China. Ketuk kata baru lalu kunci ke Ingatan.'}
+              ? 'Putar lagu full dengan Pinyin di depan. Ketuk kata apa saja untuk tahu artinya.'
+              : 'Dengar lagu viral & KTV China full dari awal sampai akhir. Ketuk kata baru lalu kunci ke Ingatan.'}
           </p>
         </div>
 

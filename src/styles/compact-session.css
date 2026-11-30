@@ -58,3 +58,15 @@ body .compact-recall .recall-row{display:flex;justify-content:center;gap:10px;al
 .recall-cue-choices button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
 .recall-meta-pills{margin-top:8px;gap:5px}
 .recall-cue-note,.recall-synonym-feedback{padding:9px 12px}
+.word-lesson-smart-pills{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:-8px 0 14px}
+.word-smart-pill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:750;font-variant-numeric:tabular-nums;background:var(--paper,#f1f5f9);color:var(--muted)}
+.word-smart-pill.is-freq-core500{background:#fef3c7;color:#92400e}
+.word-smart-pill.is-freq-top1500{background:#e0f2fe;color:#0369a1}
+.word-smart-pill.is-grad{background:var(--accent-soft);color:var(--accent)}
+.word-smart-pill.is-safe{background:#d1fae5;color:#065f46}
+.word-lesson-contrast{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.word-lesson-contrast p{margin:0}
+.word-contrast-book{font-size:13px!important;color:var(--muted)!important;line-height:1.5!important}
+.word-contrast-native{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.word-contrast-native p{font-size:15px!important;color:var(--ink)!important;line-height:1.5!important}
+.word-contrast-note{font-size:12.5px!important;color:var(--muted)!important;line-height:1.5!important}
