@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { type Card, type Rating, type Skill } from '../lib/srs'
+import { type Card, type ProximityZone, type Rating, type Skill } from '../lib/srs'
 import { setSpeechEnabled } from '../lib/speech'
 import { setSfxEnabled } from '../lib/sfx'
 import { saveProgress } from '../lib/sync'
@@ -262,6 +262,9 @@ interface Store extends Persisted {
       eventId?: string
       at?: number
       delayDays?: number
+      proximity?: ProximityZone
+      score?: number
+      responseMs?: number
     },
   ) => string | null
   undoReview: (id: string) => boolean
@@ -720,6 +723,9 @@ export function StoreProvider({
         eventId?: string
         at?: number
         delayDays?: number
+        proximity?: ProximityZone
+        score?: number
+        responseMs?: number
       } = {},
     ) => {
       const card = latest.current.cards[zh]
@@ -734,9 +740,12 @@ export function StoreProvider({
         evidence: options.evidence ?? 'self-report',
         assisted: !!options.assisted,
         source: 'review',
-        scheduler: 'fsrs-6/ts-fsrs@5.2.3/yulu-2',
+        scheduler: 'fsrs-6/ts-fsrs@5.2.3/yulu-3',
         xp: rating === 'again' ? 0 : 4,
         ...(options.delayDays !== undefined ? { delayDays: options.delayDays } : {}),
+        ...(options.proximity ? { proximity: options.proximity } : {}),
+        ...(typeof options.score === 'number' ? { score: options.score } : {}),
+        ...(typeof options.responseMs === 'number' ? { responseMs: options.responseMs } : {}),
       }
       const saved = setState((s) => {
         if (s.learning?.events[event.id]) return s

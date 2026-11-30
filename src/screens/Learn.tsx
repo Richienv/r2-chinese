@@ -107,6 +107,8 @@ export function Learn({
   onHsk1Recall,
   onListening,
   onCompose,
+  onOpenSceneHub,
+  onOpenReflex,
   isNodeDone,
 }: {
   onLesson: (lesson: number) => void
@@ -124,6 +126,8 @@ export function Learn({
   onHsk1Recall?: () => void
   onListening: () => void
   onCompose: () => void
+  onOpenSceneHub?: () => void
+  onOpenReflex?: () => void
   isNodeDone?: (lesson: number, node: PathNode) => boolean
 }) {
   const store = useStore()
@@ -150,6 +154,20 @@ export function Learn({
         </div>
       </div>
       <header className="page-heading"><p>{COURSE_META[course].title}</p><h1>{t('Materials')}</h1><span>{t('Lessons and practice, in one place.')}</span></header>
+      {(onOpenSceneHub || onOpenReflex) && (
+        <div className="home-scene-actions" style={{ marginBottom: 12 }}>
+          {onOpenSceneHub && (
+            <button type="button" className="home-scene-cta" onClick={onOpenSceneHub}>
+              🎭 Adegan Nyata (15)
+            </button>
+          )}
+          {onOpenReflex && (
+            <button type="button" className="home-scene-reflex-btn" onClick={onOpenReflex}>
+              ⚡ Refleks 60d
+            </button>
+          )}
+        </div>
+      )}
       {course === 'hsk4a' && <HskPracticeEntry onListen={onListening} onCompose={onCompose} onExam={onJiaochengMidterm} />}
       {course === 'jiayin' ? (
         <JiayinPath onPlay={onJiayinPlay} />

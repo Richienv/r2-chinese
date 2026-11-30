@@ -92,6 +92,10 @@ const Hsk1ToneLabOverlay = lazy(() =>
 const Hsk1RecallOverlay = lazy(() =>
   import('./screens/Hsk1').then((m) => ({ default: m.Hsk1RecallOverlay })),
 )
+const SceneHub = lazy(() => import('./screens/SceneHub').then((m) => ({ default: m.SceneHub })))
+const SceneSession = lazy(() => import('./screens/SceneSession').then((m) => ({ default: m.SceneSession })))
+const ReflexDrill = lazy(() => import('./screens/ReflexDrill').then((m) => ({ default: m.ReflexDrill })))
+import { SCENES_BY_ID } from './data/scenes/index.ts'
 import type { Hsk1NodeId } from './lib/hsk1Srs'
 import { CourseProvider } from './lib/course'
 import { CoupleAuthGate } from './components/CoupleAuthGate'
@@ -121,7 +125,10 @@ type Overlay =
   | { kind: 'interview'; chapter: number; node: string }
   | { kind: 'books'; part: number; index: number; node: string }
   | { kind: 'jiayin'; unit: number; stage: JiayinSessionMode }
-  | { kind: 'review'; words?: string[]; title?: string; placement?: boolean }
+  | { kind: 'review'; words?: string[]; title?: string; placement?: boolean; initialMode?: 'reflex' }
+  | { kind: 'scene-hub' }
+  | { kind: 'scene'; sceneId: string }
+  | { kind: 'reflex' }
   | { kind: 'character'; char: string }
   | { kind: 'drill'; words: string[]; title: string }
   | { kind: 'saved' }
@@ -565,6 +572,9 @@ function Shell() {
               onOpenOnboarding={() => setOnboardingOpen(true)}
               onOpenCouple={(sub, cs) => openCouple(sub ?? 'ping', Boolean(cs))}
               onStartRescue={(rescueId, senderName) => setOverlay({ kind: 'rescue', rescueId, senderName })}
+              onOpenScene={(sceneId) => setOverlay({ kind: 'scene', sceneId })}
+              onOpenSceneHub={() => setOverlay({ kind: 'scene-hub' })}
+              onOpenReflex={() => setOverlay({ kind: 'reflex' })}
               coupleRoom={coupleRoom}
             />
           )}
@@ -597,6 +607,8 @@ function Shell() {
               onHsk1Unit={(unit, node) => setOverlay({ kind: 'hsk1-unit', unit, node })}
               onHsk1Tones={(track) => setOverlay({ kind: 'hsk1-tones', track })}
               onHsk1Recall={() => setOverlay({ kind: 'hsk1-recall' })}
+              onOpenSceneHub={() => setOverlay({ kind: 'scene-hub' })}
+              onOpenReflex={() => setOverlay({ kind: 'reflex' })}
               isNodeDone={(lesson, node) => store.isNodeDone(lesson, node)}
             />
           )}
@@ -688,6 +700,33 @@ function Shell() {
             placement={overlay.placement}
             words={overlay.words}
             title={overlay.title}
+            initialMode={overlay.initialMode}
+            onClose={closeOverlay}
+          />
+        )}
+        {overlay?.kind === 'scene-hub' && (
+          <SceneHub
+            onSelectScene={(scene) => setOverlay({ kind: 'scene', sceneId: scene.id })}
+            onStartReflex={() => setOverlay({ kind: 'reflex' })}
+            onClose={closeOverlay}
+          />
+        )}
+        {overlay?.kind === 'scene' && SCENES_BY_ID[overlay.sceneId] && (
+          <SceneSession
+            key={overlay.sceneId}
+            scene={SCENES_BY_ID[overlay.sceneId]}
+            onStartReflex={() => setOverlay({ kind: 'reflex' })}
+            onPracticeWords={(words, title) =>
+              setOverlay({ kind: 'review', words, title, initialMode: 'reflex' })
+            }
+            onClose={closeOverlay}
+          />
+        )}
+        {overlay?.kind === 'reflex' && (
+          <ReflexDrill
+            onPracticeWeakWords={(words, title) =>
+              setOverlay({ kind: 'review', words, title, initialMode: 'reflex' })
+            }
             onClose={closeOverlay}
           />
         )}

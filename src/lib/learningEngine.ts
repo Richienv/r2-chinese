@@ -1,5 +1,5 @@
 import { encounter, recordRetrieval, type MasteryRecord, type RecallInput } from './mastery.ts'
-import { newCard, schedule, type Card, type Rating, type Skill, SCHEDULER } from './srs.ts'
+import { newCard, schedule, type Card, type ProximityZone, type Rating, type Skill, SCHEDULER } from './srs.ts'
 import { priorityScore, type LearnerGraphState } from './learnerGraph.ts'
 export interface ReviewEvent {
   id: string
@@ -16,6 +16,9 @@ export interface ReviewEvent {
   xp: number
   /** A return date the learner chose, in days; replaces the model's interval. */
   delayDays?: number
+  proximity?: ProximityZone
+  score?: number
+  responseMs?: number
 }
 export interface CreditEvent {
   id: string
@@ -87,7 +90,12 @@ export function wordState(data: LearningData, zh: string) {
     const before = skills[e.skill] ?? newCard(zh, e.lesson, e.at)
     const rating = e.assisted && e.rating !== 'again' ? 'hard' : e.rating
     skills[e.skill] = {
-      ...schedule(before, rating, e.at, e.evidence === 'placement' && !e.assisted, e.delayDays),
+      ...schedule(before, rating, e.at, e.evidence === 'placement' && !e.assisted, e.delayDays, {
+        assisted: e.assisted,
+        proximity: e.proximity,
+        score: e.score,
+        responseMs: e.responseMs,
+      }),
       skill: e.skill,
     }
     if (e.evidence !== 'self-report')

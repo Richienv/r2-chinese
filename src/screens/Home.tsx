@@ -27,9 +27,12 @@ import { nextPlayableHsk1Unit, readHsk1Progress, subscribeHsk1Progress } from '.
 import type { Hsk1NodeId } from '../lib/hsk1Srs'
 import { LessonPath } from './Learn'
 import { useStore, type PathNode } from '../store/store'
+import { ARENA_BY_ID, ALL_SCENES } from '../data/scenes/index.ts'
+import { nextRecommendedScene, readSceneProgress, sceneWordBadge, subscribeSceneProgress } from '../lib/scenes'
 import '../styles/home-alive.css'
 import '../styles/couple-sanctuary.css'
 import '../styles/jiaocheng-midterm.css'
+import '../styles/scenes.css'
 
 const Hsk1HomePath = lazy(() => import('./Hsk1').then((m) => ({ default: m.Hsk1HomePath })))
 
@@ -54,6 +57,9 @@ export function Home({
   onOpenOnboarding,
   onOpenCouple,
   onStartRescue,
+  onOpenScene,
+  onOpenSceneHub,
+  onOpenReflex,
   coupleRoom,
 }: {
   onSession: (lesson: number, node: PathNode) => void
@@ -76,14 +82,21 @@ export function Home({
   onOpenOnboarding?: () => void
   onOpenCouple?: (sub?: 'ping' | 'play' | 'coop', costudy?: boolean) => void
   onStartRescue?: (rescueId?: string | null, senderName?: string) => void
+  onOpenScene?: (sceneId: string) => void
+  onOpenSceneHub?: () => void
+  onOpenReflex?: () => void
   coupleRoom?: CoupleRoomSnapshot | null
 }) {
   const s = useStore()
   const { course, entered } = useCourse()
   const { activeId, member, partner } = useCoupleProfile()
   const [hsk1Progress, setHsk1Progress] = useState(readHsk1Progress)
+  const [sceneProgress, setSceneProgress] = useState(readSceneProgress)
   const [coupleSheetOpen, setCoupleSheetOpen] = useState(false)
   useEffect(() => subscribeHsk1Progress(setHsk1Progress), [])
+  useEffect(() => subscribeSceneProgress(setSceneProgress), [])
+  const nextScene = nextRecommendedScene(activeId, sceneProgress)
+  const nextSceneArena = ARENA_BY_ID[nextScene.arena]
 
   const pendingRescue = coupleRoom?.rescues.find((r) => r.targetId === activeId && r.status === 'pending') ?? null
   const liveCoStudy = coupleRoom?.costudy && !coupleRoom.costudy.completedAt ? coupleRoom.costudy : null
@@ -198,6 +211,34 @@ export function Home({
           else onJiaochengMidterm(course === 'jiaocheng' ? 'jiaocheng' : 'hsk4a', 'mock')
         }}
       />
+      {(onOpenScene || onOpenReflex) && (
+        <section className="home-scene-card" aria-label="Adegan Nyata">
+          <div className="home-scene-top">
+            <span className="home-scene-kicker">
+              {nextSceneArena.icon} Adegan Nyata · {sceneWordBadge(nextScene, activeId)}
+            </span>
+            {onOpenSceneHub && (
+              <button type="button" className="scene-text-link" onClick={onOpenSceneHub}>
+                {sceneProgress.completedScenes.length}/{ALL_SCENES.length} ›
+              </button>
+            )}
+          </div>
+          <h2 className="home-scene-title">{nextScene.title}</h2>
+          <p className="home-scene-sub">{nextScene.situation}</p>
+          <div className="home-scene-actions">
+            {onOpenScene && (
+              <button type="button" className="home-scene-cta" onClick={() => onOpenScene(nextScene.id)}>
+                Mulai Adegan
+              </button>
+            )}
+            {onOpenReflex && (
+              <button type="button" className="home-scene-reflex-btn" onClick={onOpenReflex}>
+                ⚡ Refleks 60d
+              </button>
+            )}
+          </div>
+        </section>
+      )}
       <div className="home-secondary-actions" role="toolbar" aria-label="Aksi sekunder">
         {(course === 'hsk4a' || course === 'jiaocheng') && (
           <button

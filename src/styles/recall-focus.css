@@ -1271,3 +1271,448 @@ body .overlay.recall-focus .music-launch[data-on='true'] {
 [data-member='renita'] .recall-focus .focus-input:focus {
   border-color: #db2777;
 }
+
+/* ===== ACTIVE RECALL AUTO-PROXIMITY + MEMORY GRADUATION UI ===== */
+.focus-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.focus-card-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.focus-card-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.focus-streak-pill {
+  font-size: 11px;
+  font-weight: 850;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+.focus-streak-pill.is-sticking {
+  background: #fef9c3;
+  color: #854d0e;
+  border-color: #fde047;
+}
+
+.focus-streak-pill.is-strong {
+  background: #dbeafe;
+  color: #1d4ed8;
+  border-color: #93c5fd;
+}
+
+.focus-streak-pill.is-safe {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #86efac;
+}
+
+.focus-mode-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.focus-mode-switch {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 11px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  gap: 2px;
+}
+
+.focus-mode-switch button {
+  border: 0;
+  background: transparent;
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #64748b;
+  cursor: pointer;
+}
+
+.focus-mode-switch button.is-on {
+  background: #ffffff;
+  color: var(--focus-accent, #059669);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.focus-fast-toggle {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #64748b;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.focus-fast-toggle.is-on {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #b45309;
+}
+
+.focus-prompt-kicker {
+  display: block;
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--focus-muted);
+  margin-bottom: 8px;
+}
+
+.focus-mic-btn {
+  flex: none;
+  width: 48px;
+  min-height: 52px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 15px;
+  display: grid;
+  place-items: center;
+  background: #f8fafc;
+  color: #334155;
+  cursor: pointer;
+}
+
+.focus-mic-btn.is-listening {
+  background: #fee2e2;
+  border-color: #ef4444;
+  color: #b91c1c;
+}
+
+.focus-mic-status {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #b91c1c;
+}
+
+.focus-mic-error {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+  color: #9a3412;
+}
+
+/* Proximity Feedback Card */
+.focus-prox-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  text-align: left;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  margin-bottom: 14px;
+}
+
+.focus-prox-card[data-zone='exact'] {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+}
+
+.focus-prox-card[data-zone='almost'] {
+  background: #fefce8;
+  border-color: #fde047;
+}
+
+.focus-prox-card[data-zone='partial'] {
+  background: #fff7ed;
+  border-color: #fdba74;
+}
+
+.focus-prox-card[data-zone='far'] {
+  background: #fef2f2;
+  border-color: #fca5a5;
+}
+
+.focus-prox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.focus-prox-badge {
+  font-size: 13.5px;
+  font-weight: 850;
+  color: #0f172a;
+}
+
+.focus-prox-metrics {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.focus-prox-metrics b {
+  font-size: 15px;
+  font-weight: 900;
+  color: #0f172a;
+}
+
+.focus-prox-metrics small {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.focus-prox-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+
+.focus-prox-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #059669;
+  transition: width 260ms ease;
+}
+
+.focus-prox-card[data-zone='almost'] .focus-prox-bar i { background: #eab308; }
+.focus-prox-card[data-zone='partial'] .focus-prox-bar i { background: #f97316; }
+.focus-prox-card[data-zone='far'] .focus-prox-bar i { background: #ef4444; }
+
+.focus-prox-reason {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #1e293b;
+  font-weight: 600;
+}
+
+.focus-prox-typed {
+  color: #64748b;
+  font-weight: 650;
+}
+
+.focus-quickfix {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.focus-quickfix input {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1.5px solid #f59e0b;
+  background: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.focus-quickfix button {
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 0;
+  background: #d97706;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.focus-quickfix-ok {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #15803d;
+}
+
+.focus-answer-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.focus-bilingual-meaning {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+.focus-meaning-alt {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+/* Memory Graduation Ladder Strip */
+.focus-grad-card {
+  margin-top: 14px;
+  padding: 11px 12px;
+  border-radius: 15px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.focus-grad-steps {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.focus-grad-step {
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #64748b;
+}
+
+.focus-grad-step.is-reached {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.focus-grad-step.is-safe {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.focus-grad-schedule {
+  font-size: 12.5px;
+  color: #334155;
+}
+
+.focus-requeue-badge {
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.focus-opt-requeue {
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid #f59e0b;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.focus-opt-requeue.is-on {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #166534;
+}
+
+/* Manual Override Disclosure in Sticky Footer */
+.focus-manual-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.focus-manual-toggle {
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.focus-manual-grid {
+  width: 100%;
+}
+
+/* Comprehensive Session Summary */
+.focus-win-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 440px;
+}
+
+.focus-win-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.focus-win-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 10px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid var(--focus-border);
+}
+
+.focus-win-metric strong {
+  font-size: 18px;
+  font-weight: 900;
+  color: #0f172a;
+}
+
+.focus-win-metric span {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #475569;
+}
+
+@media (max-width: 400px) {
+  .focus-head {
+    padding: 10px 12px 8px;
+    gap: 8px;
+  }
+  .focus-mode-switch button {
+    padding: 4px 7px;
+    font-size: 11px;
+  }
+}

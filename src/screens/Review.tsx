@@ -1,25 +1,59 @@
-import { reviewRatings } from '../lib/practiceExperience'
 import { StudyMusic } from '../components/StudyMusic'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { HearButton, useAutoSpeak } from '../components/Hear'
 import { ListenCue } from '../components/ListenCue'
 import { CheckIcon, CloseIcon } from '../components/Icons'
 import { MemberBadge } from '../components/MemberBadge'
-import { blankedExample, corpusPeers, enrichVocab, exampleFor, isCoreBookVocab, lessonOf, lookup, vocabIndex } from '../lib/content'
+import {
+  bilingualMeanings,
+  blankedExample,
+  corpusPeers,
+  enrichVocab,
+  exampleFor,
+  isCoreBookVocab,
+  lessonOf,
+  lookup,
+  vocabIndex,
+} from '../lib/content'
 import { getLang, t } from '../lib/i18n'
-import { matchesHanzi } from '../lib/mastery'
 import { isComfortable, wordState } from '../lib/learningEngine'
-import { normalizeChinese } from '../lib/production'
-import { buildRecallPromptContext, nearSynonymFeedback, type NearSynonymMatch } from '../lib/recallContext'
+import { matchesHanzi } from '../lib/mastery'
+import { buildRecallPromptContext } from '../lib/recallContext'
 import {
   getLearnerGraphSnapshot,
   prioritizeWords,
   priorityScore,
   skippedWordsForRecall,
 } from '../lib/learnerGraph'
-import { DAY, dueCards, newCard, recallChance, schedule, whenText, type Card, type Skill } from '../lib/srs'
-import { BOOK_STYLE, bookOf, recallChoices, timelinePosition, type RecallChoice } from '../lib/recallPlan'
-import { prefetch, stopSpeech } from '../lib/speech'
+import {
+  canRecognizeMandarin,
+  createMandarinRecognition,
+  type RecognitionSnapshot,
+} from '../lib/recognition'
+import {
+  appendEndOfSessionCard,
+  evaluateRecallAttempt,
+  insertRequeueCard,
+  type ProximityResult,
+} from '../lib/recallProximity'
+import {
+  consecutiveStreakOf,
+  DAY,
+  dueCards,
+  graduationStatus,
+  newCard,
+  recallChance,
+  SAFE_STREAK_TARGET,
+  schedule,
+  whenText,
+  type Card,
+  type Rating,
+  type Skill,
+} from '../lib/srs'
+import { BOOK_STYLE, bookOf } from '../lib/recallPlan'
+import { findSceneForWord } from '../data/scenes/index.ts'
+import { evaluateSceneResponse } from '../lib/scenes'
+import { prefetch, speak, stopSpeech } from '../lib/speech'
 import { bundledDictionaryEntry } from '../lib/dictionary'
 import { playCombo, playComplete, playCorrect, playHint, playRate, playReveal, playWrong } from '../lib/sfx'
 import { useStagedReveal } from '../components/useStagedReveal'
@@ -32,27 +66,16 @@ import { GoalRing } from '../components/TodayHud'
 const WritingRecall = lazy(() =>
   import('../components/WritingRecall').then((m) => ({ default: m.WritingRecall })),
 )
-const LABELS: Record<RecallChoice['key'], string> = {
-  again: t('Again'),
-  hard: t('Hard'),
-  good: t('Good'),
-  easy: t('Easy'),
-  blank: t('Totally blank'),
-  fuzzy: t('Fuzzy'),
-  almost: t('Almost had it'),
-  continue: t('Continue'),
-}
+
 const MEMORY_STEPS = [t('New'), t('1 day'), t('7 days'), t('1 month')]
-const ANSWER_STAGES = [0, 520, 1050] as const
-const TICKS = [
-  { label: t('Now'), at: 0 },
-  { label: t('1 day'), at: DAY },
-  { label: t('1 week'), at: 7 * DAY },
-  { label: t('1 month'), at: 30 * DAY },
-  { label: t('6 months'), at: 182 * DAY },
+const ANSWER_STAGES = [0, 420, 820] as const
+const MANUAL_RATINGS: readonly { rating: Rating; label: string }[] = [
+  { rating: 'again', label: 'Ulang' },
+  { rating: 'hard', label: 'Sulit' },
+  { rating: 'good', label: 'Bagus' },
+  { rating: 'easy', label: 'Mudah' },
 ]
 
-/** Which rung of New → 1 day → 7 days → 1 month the word sits on right now. */
 function memoryStage(card: Card | undefined): number {
   if (!card || !card.reps || card.lastReview === undefined) return 0
   const days = (card.due - card.lastReview) / DAY
@@ -62,21 +85,39 @@ function memoryStage(card: Card | undefined): number {
 function dateText(at: number, now: number) {
   const locale = getLang() === 'id' ? 'id-ID' : 'en-GB'
   const day = new Date(at)
-  if (day.toDateString() === new Date(now).toDateString())
+  if (day.toDateString() === new Date(now).toDateString()) {
     return `${t('today')} ${day.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`
-  return day.toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' })
+  }
+  return day.toLocaleDateString(locale, { day: 'numeric', month: 'short' })
 }
 
-/** Only words with a meaning and pinyin can be recalled; missing ones get one bundled-dictionary lookup. */
 const usable = (zh: string) => {
   const entry = lookup(zh)
   return !!(entry?.en?.trim() && entry.pinyin?.trim())
 }
 const QUEUE_SIZE = 12
 const LOOKUP_POOL = 30
+const MAX_REQUEUE_PER_WORD = 2
 
-/** One verdict per attempt, shown as a colour and a short word. */
 type Verdict = 'correct' | 'helped' | 'wrong' | 'unknown' | 'self'
+
+interface SessionStats {
+  newlySafe: number
+  almostCount: number
+  requeuedSuccess: number
+  totalScore: number
+  gradedCount: number
+}
+
+function MicSvg({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="9" y="2.5" width="6" height="11" rx="3" />
+      <path d="M5 10.5a7 7 0 0 0 14 0" />
+      <path d="M12 17.5v4M8.5 21.5h7" />
+    </svg>
+  )
+}
 
 /** Select default or placement Active Recall candidates strictly from core curriculum vocabulary. */
 export function selectRecallCandidates({
@@ -126,11 +167,13 @@ export function ReviewFlow({
   title,
   onClose,
   placement = false,
+  initialMode,
 }: {
   words?: string[]
   title?: string
   onClose: () => void
   placement?: boolean
+  initialMode?: 'reflex'
 }) {
   const store = useStore()
   const graph = store.learnerGraph ?? getLearnerGraphSnapshot()
@@ -146,7 +189,8 @@ export function ReviewFlow({
         isWordComfortable: (zh) => isComfortable(store, zh),
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  [])
+    [],
+  )
   const [queue, setQueue] = useState<string[] | null>(() =>
     candidates.every(usable) ? candidates.slice(0, QUEUE_SIZE) : null,
   )
@@ -165,69 +209,134 @@ export function ReviewFlow({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
   const list = queue ?? []
-  const [index, setIndex] = useState(0),
-    [answer, setAnswer] = useState(''),
-    [tried, setTried] = useState('')
-  const [revealed, setRevealed] = useState(false),
-    [checked, setChecked] = useState(false)
-  const [shownAt, setShownAt] = useState(0),
-    [ratingReady, setRatingReady] = useState(false)
-  const [completed, setCompleted] = useState(0),
-    [undo, setUndo] = useState<{ id: string; index: number } | null>(null)
+  const [index, setIndex] = useState(0)
+  const [answer, setAnswer] = useState('')
+  const [tried, setTried] = useState('')
+  const [revealed, setRevealed] = useState(false)
+  const [shownAt, setShownAt] = useState(0)
+  const [ratingReady, setRatingReady] = useState(false)
+  const [completed, setCompleted] = useState(0)
+  const [undo, setUndo] = useState<{ id: string; index: number } | null>(null)
   const committed = useRef(false)
+  const cardStartedAt = useRef<number>(Date.now())
+  const [responseMs, setResponseMs] = useState<number>(0)
   const [attemptId, setAttemptId] = useState(() => crypto.randomUUID())
-  const zh = list[index],
-    rawWord = zh ? lookup(zh) : undefined
+
+  // Default ALWAYS Active Recall Terukur (false); user may toggle quick self-report mode if walking
+  const [quickSelfMode, setQuickSelfMode] = useState(false)
   const [skillOverride, setSkillOverride] = useState<Skill | null>(null)
-  const [helped, setHelped] = useState(false),
-    [hadMiss, setHadMiss] = useState(false),
-    [gaveUp, setGaveUp] = useState(false)
+  const [reflexMode, setReflexMode] = useState(initialMode === 'reflex')
+  const [reflexLeftMs, setReflexLeftMs] = useState(5000)
+  const [helped, setHelped] = useState(false)
+  const [gaveUp, setGaveUp] = useState(false)
   const [hint, setHint] = useState(0)
   const [combo, setCombo] = useState(0)
   const [openExample, setOpenExample] = useState(false)
-  const [openDetails, setOpenDetails] = useState(false)
-  const [focusKey, setFocusKey] = useState<RecallChoice['key'] | null>(null)
-  const [synonymMatch, setSynonymMatch] = useState<NearSynonymMatch | null>(null)
-  const triedSynonyms = useRef(new Set<string>())
+  const [openManual, setOpenManual] = useState(false)
+  const [proximity, setProximity] = useState<ProximityResult | null>(null)
+  const [optEndRequeue, setOptEndRequeue] = useState(false)
+  const [quickFixText, setQuickFixText] = useState('')
+  const [quickFixed, setQuickFixed] = useState(false)
+
+  // Track re-queues & session stats
+  const requeueCountsRef = useRef<Record<string, number>>({})
+  const requeuedWordsRef = useRef<Set<string>>(new Set())
+  const [stats, setStats] = useState<SessionStats>({
+    newlySafe: 0,
+    almostCount: 0,
+    requeuedSuccess: 0,
+    totalScore: 0,
+    gradedCount: 0,
+  })
+
+  // Voice recognition state
+  const speechSupported = useMemo(() => canRecognizeMandarin(), [])
+  const [recSnap, setRecSnap] = useState<RecognitionSnapshot>({ status: 'idle', interim: '', error: '' })
+  const recControllerRef = useRef<ReturnType<typeof createMandarinRecognition> | null>(null)
   const answerInputRef = useRef<HTMLInputElement>(null)
-  const skill: Skill = skillOverride ?? (placement ? 'recall' : (store.cards[zh]?.skill ?? 'recall'))
-  const selfMode = skill === 'reading' || skill === 'speaking'
-  const allowed = reviewRatings({ hadMiss, checked, helped, selfMode })
-  const failed = hadMiss || gaveUp
-  const choices = recallChoices({ failed, hints: hint, selfMode, allowed })
-  const verdict: Verdict = selfMode ? 'self' : hadMiss ? 'wrong' : gaveUp ? 'unknown' : helped || !checked ? 'helped' : 'correct'
+
+  const zh = list[index]
+  const linkedScene = zh ? findSceneForWord(zh) : null
+  const reflexCue = linkedScene?.roleplay[0] ?? null
+  const isReflexActive = reflexMode && Boolean(reflexCue)
+  const rawWord = zh ? lookup(zh) : undefined
+  const baseSkill: Skill = placement ? 'recall' : (store.cards[zh]?.skill ?? 'recall')
+  const skill: Skill = skillOverride ?? (baseSkill === 'speaking' ? 'reading' : baseSkill)
+  const activeEvalMode = skill === 'reading' || skill === 'listening' || skill === 'writing' ? skill : 'recall'
+
   const card = zh ? (wordState(store, zh).skills[skill] ?? newCard(zh, lessonOf(zh) ?? 0)) : undefined
+  const gradStatus = graduationStatus(card)
   const example = zh ? exampleFor(zh) : null
   const stage = memoryStage(card)
   const { book, unit } = bookOf(store.cards[zh]?.lesson ?? card?.lesson)
   const word = rawWord ? enrichVocab(rawWord, lessonOf(zh) ?? unit) : undefined
+  const bilingual = useMemo(() => (zh ? bilingualMeanings(zh) : { id: '', en: '' }), [zh])
   const peers = useMemo(() => corpusPeers(), [])
   const style = skill === 'recall' ? BOOK_STYLE[book] : 'meaning'
   const hideMeaning = skill === 'listening' || style === 'dictation'
   const rawBlank = zh && skill !== 'reading' && !hideMeaning ? blankedExample(zh, lessonOf(zh) ?? unit) : null
-  const ctx = word && skill !== 'reading'
-    ? buildRecallPromptContext({ word, blanked: rawBlank, peers, hideMeaning })
-    : null
-  const safeMeaning = ctx ? (ctx.otherMeanings ? `${ctx.coreMeaning}; ${ctx.otherMeanings}` : ctx.coreMeaning) : (word?.en ?? '')
-  const hintSteps = style === 'dictation' ? (['meaning', 'first'] as const) : (['pinyin', 'first'] as const)
+  const ctx =
+    word && skill !== 'reading'
+      ? buildRecallPromptContext({ word, blanked: rawBlank, peers, hideMeaning })
+      : null
+  const safeMeaning = ctx
+    ? ctx.otherMeanings
+      ? `${ctx.coreMeaning}; ${ctx.otherMeanings}`
+      : ctx.coreMeaning
+    : (word?.en ?? '')
+
+  const hintSteps =
+    skill === 'reading'
+      ? (['pinyin', 'example'] as const)
+      : style === 'dictation' || skill === 'listening'
+        ? (['meaning', 'first'] as const)
+        : (['pinyin', 'first'] as const)
+
   const answerReveal = useStagedReveal(ANSWER_STAGES, `${index}:${zh}`, revealed, true)
   const now = shownAt || Date.now()
-  const placementPass = placement && checked && !hadMiss && !helped
-  const previews = card
-    ? Object.fromEntries(choices.map((choice) => [choice.key, schedule(card, choice.rating, now, placementPass, choice.delayDays)]))
-    : {}
   const chance = recallChance(card, now)
-  const history = useMemo(() => {
-    const learning = store.learning
-    if (!zh || !learning) return { right: 0, total: 0 }
-    const events = Object.values(learning.events).filter((e) => e.zh === zh && !learning.undone[e.id] && e.evidence !== 'unverified')
-    return { right: events.filter((e) => e.rating !== 'again').length, total: events.length }
-  }, [store.learning, zh])
-  const ifRight = card && !selfMode ? schedule(card, hint ? 'hard' : 'good', now, placement && !hint, hint >= 2 ? 1 : undefined) : null
+
+  const effectiveRating: Rating = proximity?.recommendedRating ?? 'good'
+  const effectiveDelayDays = proximity?.recommendedDelayDays
+  const effectiveAssisted = helped || gaveUp || (proximity ? proximity.zone === 'almost' || proximity.zone === 'partial' : false)
+  const placementPass = placement && !effectiveAssisted && proximity?.zone === 'exact'
+
+  const recommendedPreview = card
+    ? schedule(card, effectiveRating, now, placementPass, effectiveDelayDays, {
+        assisted: effectiveAssisted,
+        proximity: proximity?.zone,
+        score: proximity?.score,
+        responseMs,
+      })
+    : null
+
+  const manualPreviews = useMemo(() => {
+    if (!card) return {} as Record<Rating, Card>
+    return {
+      again: schedule(card, 'again', now, false, undefined, { assisted: true, proximity: 'far', score: 0, responseMs }),
+      hard: schedule(card, 'hard', now, false, undefined, { assisted: true, proximity: 'almost', score: 75, responseMs }),
+      good: schedule(card, 'good', now, placement, undefined, { assisted: false, proximity: 'exact', score: 95, responseMs }),
+      easy: schedule(card, 'easy', now, placement, undefined, { assisted: false, proximity: 'exact', score: 100, responseMs }),
+    }
+  }, [card, now, placement, responseMs])
+
+  const verdict: Verdict = quickSelfMode
+    ? 'self'
+    : !proximity
+      ? 'self'
+      : proximity.zone === 'exact'
+        ? 'correct'
+        : proximity.zone === 'far'
+          ? gaveUp
+            ? 'unknown'
+            : 'wrong'
+          : 'helped'
+
   // Delay post-answer auto-play cleanly (440ms) so UI feedback SFX never collides with Mandarin speech onset.
   useAutoSpeak(revealed && !hideMeaning && zh ? zh : '', undefined, undefined, 440)
-  const activeKey = focusKey && choices.some((c) => c.key === focusKey) ? focusKey : (choices.find((c) => c.key === 'good' || c.key === 'fuzzy') ?? choices[0])?.key
+
   const bookLabel =
     book === 'kerja'
       ? `Kerja · ${t('Chapter {n}', { n: unit })}`
@@ -236,78 +345,200 @@ export function ReviewFlow({
         : (lessonOf(zh) ?? unit)
           ? t('Lesson {n}', { n: lessonOf(zh) ?? unit })
           : ''
+
+  // Reset per-card state cleanly
   useEffect(() => {
     stopSpeech()
+    recControllerRef.current?.dispose()
+    recControllerRef.current = null
+    setRecSnap({ status: 'idle', interim: '', error: '' })
     setSkillOverride(null)
     setHelped(false)
-    setHadMiss(false)
     setGaveUp(false)
     setHint(0)
     setOpenExample(false)
-    setOpenDetails(false)
-    setFocusKey(null)
-    setSynonymMatch(null)
-    triedSynonyms.current.clear()
+    setOpenManual(false)
+    setProximity(null)
+    setOptEndRequeue(false)
+    setQuickFixText('')
+    setQuickFixed(false)
     setAnswer('')
     setTried('')
     setRevealed(false)
-    setChecked(false)
     setShownAt(0)
     setRatingReady(false)
+    setResponseMs(0)
+    cardStartedAt.current = Date.now()
     committed.current = false
     setAttemptId(crypto.randomUUID())
     const next = list[index + 1]
     if (next) prefetch(next)
-    return () => stopSpeech()
+    return () => {
+      stopSpeech()
+      recControllerRef.current?.dispose()
+      recControllerRef.current = null
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, queue])
+  }, [index, queue?.length ? list[index] : ''])
+
   useEffect(() => {
     if (!revealed) return
-    const timer = setTimeout(() => setRatingReady(true), 260)
+    const timer = setTimeout(() => setRatingReady(true), 220)
     return () => clearTimeout(timer)
   }, [revealed])
-  function reveal() {
-    setRevealed(true)
-    setShownAt(Date.now())
-    setRatingReady(false)
-  }
-  function check() {
-    const cleaned = normalizeChinese(answer)
-    if (!answer.trim() || revealed || !zh) return
-    const correct = matchesHanzi(answer, zh)
-    if (!correct && word && cleaned && !triedSynonyms.current.has(cleaned)) {
-      const synonym = nearSynonymFeedback(answer, word, peers)
-      if (synonym) {
-        triedSynonyms.current.add(cleaned)
-        store.recordNearSynonymConfusion(zh, synonym.typedZh)
-        setSynonymMatch(synonym)
-        setAnswer('')
-        answerInputRef.current?.focus()
-        return
-      }
+
+  // Play partner trigger & run soft 5s countdown in `Refleks Situasi` mode
+  useEffect(() => {
+    if (!isReflexActive || !reflexCue || revealed) return
+    setReflexLeftMs(5000)
+    const started = Date.now()
+    void speak(reflexCue.partnerZh, { voice: 'zh-CN-YunxiNeural', rate: 0, key: `rev-reflex-${reflexCue.id}` })
+    const timer = window.setInterval(() => {
+      const left = Math.max(0, 5000 - (Date.now() - started))
+      setReflexLeftMs(left)
+    }, 100)
+    return () => window.clearInterval(timer)
+  }, [isReflexActive, reflexCue, revealed, index])
+
+  function finishWithProximity(result: ProximityResult, typedText: string, elapsedMs: number) {
+    setTried(typedText)
+    setResponseMs(elapsedMs)
+    setProximity(result)
+    if (result.nearSynonym && zh) {
+      store.recordNearSynonymConfusion(zh, result.nearSynonym.typedZh)
     }
-    setSynonymMatch(null)
-    setTried(answer.trim())
-    setChecked(correct)
-    if (!correct) {
-      setHadMiss(true)
-      setCombo(0)
-      playWrong()
-    } else {
+    if (result.zone === 'exact') {
       const nextCombo = combo + 1
       setCombo(nextCombo)
       if (nextCombo >= 2) playCombo(nextCombo)
       else playCorrect()
+    } else if (result.zone === 'almost') {
+      playHint()
+    } else {
+      setCombo(0)
+      playWrong()
     }
-    reveal()
+    setRevealed(true)
+    setShownAt(Date.now())
+    setRatingReady(false)
   }
+
+  function submitAnswer(rawInput: string, method: 'typed' | 'voice' = 'typed') {
+    if (revealed || !zh || !word) return
+    const clean = rawInput.trim()
+    if (!clean) return
+    recControllerRef.current?.stop()
+    const elapsedMs = Math.max(200, Date.now() - cardStartedAt.current)
+    const wordResult = evaluateRecallAttempt({
+      input: clean,
+      word: {
+        zh: word.zh,
+        pinyin: word.pinyin,
+        en: bilingual.en || word.en,
+        id: bilingual.id || word.en,
+        pos: word.pos,
+        when: word.when,
+        usage: word.usage,
+      },
+      mode: activeEvalMode,
+      hintsUsed: hint,
+      gaveUp: false,
+      responseMs: elapsedMs,
+      priorConsecutiveCorrect: gradStatus.streak,
+      peers,
+      inputMethod: method,
+    })
+
+    let result = wordResult
+    if (isReflexActive && reflexCue) {
+      const sceneEval = evaluateSceneResponse(clean, reflexCue)
+      if (sceneEval.score > wordResult.score) {
+        const fastExact = sceneEval.zone === 'exact' && elapsedMs <= 5000 && hint === 0
+        const recommendedRating: Rating =
+          sceneEval.zone === 'far'
+            ? 'again'
+            : sceneEval.zone === 'partial'
+              ? 'hard'
+              : fastExact && gradStatus.streak >= 2
+                ? 'easy'
+                : fastExact
+                  ? 'good'
+                  : 'hard'
+        result = {
+          score: sceneEval.score,
+          zone: sceneEval.zone,
+          badge:
+            sceneEval.zone === 'exact'
+              ? '🟢 Refleks Tepat!'
+              : sceneEval.zone === 'almost'
+                ? '🟡 Dikit lagi'
+                : sceneEval.zone === 'partial'
+                  ? '🟠 Setengah jalan'
+                  : '🔴 Belum refleks',
+          reason: sceneEval.reason,
+          recommendedRating,
+          recommendedDelayDays: sceneEval.zone === 'partial' ? 1 : undefined,
+          shouldRequeue: sceneEval.zone === 'far',
+          offerEndRequeue: sceneEval.zone === 'partial',
+          canQuickFix: sceneEval.zone === 'almost',
+          matchedBy: sceneEval.matchedBy === 'pinyin' ? 'pinyin' : 'hanzi',
+        }
+      }
+    }
+    finishWithProximity(result, clean, elapsedMs)
+  }
+
+  function toggleMic() {
+    if (revealed || !zh) return
+    if (recSnap.status === 'listening' || recSnap.status === 'starting') {
+      recControllerRef.current?.stop()
+      return
+    }
+    stopSpeech()
+    recControllerRef.current?.dispose()
+    const ctrl = createMandarinRecognition({
+      language: getLang(),
+      onState: (snap) => setRecSnap(snap),
+      onFinal: (transcript) => {
+        const clean = transcript.trim()
+        if (!clean) return
+        setAnswer(clean)
+        submitAnswer(clean, 'voice')
+      },
+    })
+    recControllerRef.current = ctrl
+    ctrl.start()
+  }
+
   function dontKnow() {
-    if (revealed) return
+    if (revealed || !zh || !word) return
+    recControllerRef.current?.cancel()
     setGaveUp(true)
+    const elapsedMs = Math.max(200, Date.now() - cardStartedAt.current)
+    const result = evaluateRecallAttempt({
+      input: '',
+      word: {
+        zh: word.zh,
+        pinyin: word.pinyin,
+        en: bilingual.en || word.en,
+        id: bilingual.id || word.en,
+      },
+      mode: activeEvalMode,
+      hintsUsed: hint,
+      gaveUp: true,
+      responseMs: elapsedMs,
+      priorConsecutiveCorrect: gradStatus.streak,
+      peers,
+    })
+    setResponseMs(elapsedMs)
+    setProximity(result)
+    setCombo(0)
     playReveal()
-    reveal()
+    setRevealed(true)
+    setShownAt(Date.now())
+    setRatingReady(false)
   }
-  /** Pinyin (or the meaning, for dictation), then the first character, then the answer itself. */
+
   function nextHint() {
     if (revealed) return
     setHelped(true)
@@ -316,30 +547,117 @@ export function ReviewFlow({
       return
     }
     playHint()
-    setHint((value) => value + 1)
+    setHint((v) => v + 1)
   }
-  function rate(choice: RecallChoice) {
+
+  function handleQuickFixSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!zh || !word || !quickFixText.trim()) return
+    const fixEval = evaluateRecallAttempt({
+      input: quickFixText.trim(),
+      word: {
+        zh: word.zh,
+        pinyin: word.pinyin,
+        en: bilingual.en || word.en,
+        id: bilingual.id || word.en,
+      },
+      mode: activeEvalMode,
+      hintsUsed: 0,
+      peers,
+    })
+    if (fixEval.zone === 'exact' || matchesHanzi(quickFixText, zh)) {
+      playCorrect()
+      setQuickFixed(true)
+    } else {
+      playWrong()
+    }
+  }
+
+  function commitRating(rating: Rating, delayDays?: number, manualOverride = false) {
     if (!ratingReady || committed.current || !zh) return
     committed.current = true
-    const evidence = hadMiss ? 'checked' : checked ? (placementPass ? 'placement' : 'checked') : 'self-report'
-    const id = store.reviewWord(zh, choice.rating, {
+
+    const zone = manualOverride
+      ? rating === 'again'
+        ? 'far'
+        : rating === 'hard'
+          ? 'almost'
+          : 'exact'
+      : (proximity?.zone ?? (rating === 'again' ? 'far' : 'exact'))
+    const score = manualOverride
+      ? rating === 'again'
+        ? 0
+        : rating === 'hard'
+          ? 75
+          : 100
+      : (proximity?.score ?? 100)
+    const assisted = manualOverride
+      ? rating === 'again' || rating === 'hard'
+      : effectiveAssisted
+    const evidence = quickSelfMode
+      ? 'self-report'
+      : placementPass && !manualOverride
+        ? 'placement'
+        : 'checked'
+
+    const priorStreak = consecutiveStreakOf(card)
+    const previewCard = card
+      ? schedule(card, rating, now, evidence === 'placement' && !assisted, delayDays, {
+          assisted,
+          proximity: zone,
+          score,
+          responseMs,
+        })
+      : null
+    const nextStreak = consecutiveStreakOf(previewCard ?? undefined)
+
+    const id = store.reviewWord(zh, rating, {
       skill,
       evidence,
-      assisted: helped || gaveUp || (!checked && !hadMiss && !selfMode),
+      assisted,
       eventId: attemptId,
       at: now,
-      delayDays: choice.delayDays,
+      delayDays,
+      proximity: zone,
+      score,
+      responseMs,
     })
     if (!id) {
       committed.current = false
       return
     }
+
+    // Update session metrics
+    setStats((prev) => ({
+      newlySafe: prev.newlySafe + (priorStreak < SAFE_STREAK_TARGET && nextStreak >= SAFE_STREAK_TARGET ? 1 : 0),
+      almostCount: prev.almostCount + (zone === 'almost' ? 1 : 0),
+      requeuedSuccess:
+        prev.requeuedSuccess + (requeuedWordsRef.current.has(zh) && (zone === 'exact' || zone === 'almost') ? 1 : 0),
+      totalScore: prev.totalScore + score,
+      gradedCount: prev.gradedCount + 1,
+    }))
+
+    // In-session re-queue: automatic 2–3 cards ahead for `far` (bounded), or end-of-session for opt-in `partial`
+    if (queue) {
+      const count = requeueCountsRef.current[zh] ?? 0
+      if (zone === 'far' && count < MAX_REQUEUE_PER_WORD) {
+        requeueCountsRef.current[zh] = count + 1
+        requeuedWordsRef.current.add(zh)
+        setQueue((prev) => (prev ? insertRequeueCard(prev, index, zh, 2) : prev))
+      } else if (optEndRequeue && count < MAX_REQUEUE_PER_WORD) {
+        requeueCountsRef.current[zh] = count + 1
+        requeuedWordsRef.current.add(zh)
+        setQueue((prev) => (prev ? appendEndOfSessionCard(prev, zh) : prev))
+      }
+    }
+
     stopSpeech()
     playRate()
     setUndo({ id, index })
     setCompleted((n) => n + 1)
     setIndex((n) => n + 1)
   }
+
   function undoLast() {
     if (!undo) return
     if (!store.undoReview(undo.id)) return
@@ -347,17 +665,46 @@ export function ReviewFlow({
     setCompleted((n) => Math.max(0, n - 1))
     setUndo(null)
   }
+
   const loading = queue === null
-  const empty = !loading && list.length === 0,
-    done = !loading && index >= list.length
+  const empty = !loading && list.length === 0
+  const done = !loading && index >= list.length
   const first = zh ? Array.from(zh) : []
+  const headerTitle = placement
+    ? getLang() === 'id'
+      ? 'Penempatan'
+      : 'Placement'
+    : (title ?? (getLang() === 'id' ? 'Ingatan' : 'Recall'))
+
+  const promptLabel = isReflexActive
+    ? `⚡ Refleks Situasi · ${(reflexLeftMs / 1000).toFixed(1)} dtk`
+    : skill === 'reading'
+      ? 'Tulis arti atau pinyin'
+      : hideMeaning
+        ? 'Dengar lalu jawab'
+        : 'Tulis Hanzi-nya'
+
+  const willAutoRequeue =
+    Boolean(proximity?.shouldRequeue) && zh ? (requeueCountsRef.current[zh] ?? 0) < MAX_REQUEUE_PER_WORD : false
+
+  const nextStreakPreview = consecutiveStreakOf(recommendedPreview ?? undefined)
+  const primaryDisplayMeaning = getLang() === 'id' ? bilingual.id || word?.en || '' : bilingual.en || word?.en || ''
+  const secondaryDisplayMeaning =
+    getLang() === 'id'
+      ? bilingual.en && bilingual.en.toLowerCase() !== primaryDisplayMeaning.toLowerCase()
+        ? bilingual.en
+        : ''
+      : bilingual.id && bilingual.id.toLowerCase() !== primaryDisplayMeaning.toLowerCase()
+        ? bilingual.id
+        : ''
+
   return (
     <div
       className="overlay recall-focus"
       data-focus-session
       role="dialog"
       aria-modal="true"
-      aria-label={t('Recall')}
+      aria-label={headerTitle}
     >
       <header className="focus-head">
         <div className="focus-head-left">
@@ -366,26 +713,32 @@ export function ReviewFlow({
           </button>
           <StudyMusic compact />
         </div>
-        <span className="focus-head-title">{placement ? t('Quick placement') : (title ?? t('Recall'))}</span>
-        <MemberBadge compact />
-        {undo ? (
-          <button type="button" className="focus-link" onClick={undoLast}>
-            {t('Undo')}
-          </button>
-        ) : (
-          <span className="focus-count">
-            {loading || empty ? '' : Math.min(index + 1, list.length) + ' / ' + list.length}
-          </span>
-        )}
+        <span className="focus-head-title">{headerTitle}</span>
+        <div className="focus-head-right">
+          <MemberBadge compact />
+          {undo ? (
+            <button type="button" className="focus-link" onClick={undoLast}>
+              {t('Undo')}
+            </button>
+          ) : (
+            <span className="focus-count">
+              {loading || empty ? '' : `${Math.min(index + 1, list.length)}/${list.length}`}
+            </span>
+          )}
+        </div>
       </header>
+
       {!loading && !empty && !done && (
         <div className="focus-progress" aria-label={t('Session progress')}>
           <i style={{ transform: `scaleX(${Math.max(0.03, index / list.length)})` }} />
         </div>
       )}
-      <main className="focus-body" key={index}>
+
+      <main className="focus-body" key={`${index}-${zh ?? ''}`}>
         {loading ? (
-          <p className="focus-loading" role="status">{t('Loading…')}</p>
+          <p className="focus-loading" role="status">
+            {t('Loading…')}
+          </p>
         ) : empty || done ? (
           <div className="focus-complete">
             <div className="focus-glyph" lang="zh-CN">
@@ -393,191 +746,430 @@ export function ReviewFlow({
             </div>
             <h1>{empty ? t('Nothing is due.') : t('Enough for today.')}</h1>
             {done && <p>{t('{n} words reviewed. Your next dates are saved.', { n: completed })}</p>}
-            {done && completed > 0 && <ReviewWin />}
+            {done && completed > 0 && <ReviewWin stats={stats} />}
             <button type="button" className="focus-primary focus-complete-btn" onClick={onClose}>
               {t('Back to learning')}
             </button>
           </div>
         ) : (
-          <div className="focus-stage" data-verdict={revealed ? verdict : 'asking'} data-revealed={revealed || undefined} data-style={style}>
+          <div
+            className="focus-stage"
+            data-verdict={revealed ? verdict : 'asking'}
+            data-revealed={revealed || undefined}
+            data-style={style}
+          >
             <div className="focus-card">
-              {!revealed && (
-                <div className="focus-prompt">
-                  {hideMeaning ? (
-                    <>
-                      <ListenCue text={zh} />
-                      <p className="focus-prompt-note">{t('Write the word you hear')}</p>
-                    </>
-                  ) : skill === 'reading' ? (
-                    <h1 lang="zh-CN">{zh}</h1>
-                  ) : (
-                    <>
-                      <h1>{ctx?.coreMeaning || word?.en}</h1>
-                      {ctx?.otherMeanings && <p className="recall-other-meanings">{ctx.otherMeanings}</p>}
-                      {ctx?.sentence && (
-                        <div className="focus-sentence">
-                          <p lang="zh-CN">{ctx.sentence.zh}</p>
-                        </div>
-                      )}
-                    </>
-                  )}
+              {/* TOP CARD STRIP: Lesson + Streak Badge + Mode Switcher */}
+              <div className="focus-card-topbar">
+                <div className="focus-card-badges">
+                  {bookLabel && <span className="focus-lesson">{bookLabel}</span>}
+                  <span className={`focus-streak-pill is-${gradStatus.stage}`}>
+                    {gradStatus.badge}
+                  </span>
                 </div>
-              )}
-              {!revealed && skill === 'writing' && word && (
-                <Suspense fallback={<p role="status">{t('Loading…')}</p>}>
-                  <WritingRecall
-                    key={`${index}:${zh}`}
-                    word={word}
-                    onAttempt={(correct, assisted) => {
-                      setChecked(correct)
-                      if (!correct) {
-                        setHadMiss(true)
-                        setCombo(0)
-                        playWrong()
-                      } else {
-                        const nc = combo + 1
-                        setCombo(nc)
-                        if (nc >= 2) playCombo(nc)
-                        else playCorrect()
-                      }
-                      setHelped(assisted)
-                      reveal()
-                    }}
-                    onType={() => setSkillOverride('recall')}
-                  />
-                </Suspense>
-              )}
-              {!revealed && !selfMode && skill !== 'writing' && (
-                <form
-                  className="focus-form"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    check()
-                  }}
-                >
-                  <label className="sr-only" htmlFor="recall-answer">
-                    {t('Your answer')}
-                  </label>
-                  <div className="focus-input-row">
-                    <input
-                      ref={answerInputRef}
-                      id="recall-answer"
-                      value={answer}
-                      onChange={(e) => setAnswer(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229))
-                          e.preventDefault()
-                      }}
-                      placeholder={t('Type the Hanzi here')}
-                      autoComplete="off"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      lang="zh-CN"
-                    />
-                    <button
-                      type="submit"
-                      className="focus-check-icon-btn"
-                      disabled={!answer.trim()}
-                      aria-label={t('Check')}
-                      title={t('Check')}
-                    >
-                      <CheckIcon size={20} />
-                    </button>
-                  </div>
-                  {synonymMatch && (
-                    <div className="recall-synonym-feedback focus-synonym-feedback" role="status" aria-live="polite">
-                      <strong>{t('Close match — different nuance')}</strong>
-                      <p>{synonymMatch.message}</p>
-                    </div>
-                  )}
-                  {hint > 0 && word && (
-                    <div className="focus-hints" aria-live="polite">
-                      {hintSteps.slice(0, hint).map((step) => (
-                        <div className="focus-hint" key={step}>
-                          <span>{step === 'pinyin' ? t('Pinyin') : step === 'meaning' ? t('Meaning') : t('First character')}</span>
-                          <strong lang={step === 'first' ? 'zh-CN' : undefined}>
-                            {step === 'pinyin' ? word.pinyin : step === 'meaning' ? (safeMeaning || word.en) : `${first[0]}${'＿'.repeat(Math.max(0, first.length - 1))}`}
-                          </strong>
-                        </div>
+                {!revealed && (
+                  <div className="focus-mode-bar">
+                    <div className="focus-mode-switch" role="group" aria-label="Mode recall">
+                      {(
+                        [
+                          { id: 'reading', label: 'Baca' },
+                          { id: 'recall', label: 'Ketik' },
+                          { id: 'listening', label: 'Dengar' },
+                        ] as const
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          className={!isReflexActive && skill === m.id ? 'is-on' : ''}
+                          aria-pressed={!isReflexActive && skill === m.id}
+                          onClick={() => {
+                            setReflexMode(false)
+                            setSkillOverride(m.id)
+                            setHint(0)
+                            setAnswer('')
+                          }}
+                        >
+                          {m.label}
+                        </button>
                       ))}
+                      {reflexCue && (
+                        <button
+                          type="button"
+                          className={isReflexActive ? 'is-on' : ''}
+                          aria-pressed={isReflexActive}
+                          onClick={() => {
+                            setReflexMode(true)
+                            setHint(0)
+                            setAnswer('')
+                          }}
+                        >
+                          Refleks
+                        </button>
+                      )}
                     </div>
-                  )}
-                  <div className="focus-micro-bar">
-                    <button type="button" className="focus-hint-mini" onClick={nextHint}>
-                      💡 {hint >= hintSteps.length ? t('Show answer') : t('Hint')}
-                      <span className="focus-hint-steps" aria-hidden="true">
-                        {[0, 1].map((step) => <i key={step} data-on={step < hint} />)}
-                      </span>
-                    </button>
-                    <button type="button" className="focus-dunno" onClick={dontKnow}>
-                      {t("I don't know")}
+                    <button
+                      type="button"
+                      className={`focus-fast-toggle${quickSelfMode ? ' is-on' : ''}`}
+                      aria-pressed={quickSelfMode}
+                      title="Mode cepat tanpa ketik"
+                      aria-label="Mode cepat tanpa ketik"
+                      onClick={() => setQuickSelfMode((v) => !v)}
+                    >
+                      ⚡
                     </button>
                   </div>
-                  <details className="focus-info-disclosure">
-                    <summary>ℹ️ Detail kata & tahap memori</summary>
-                    <div className="focus-info-body reveal-fade-in">
-                      <div className="focus-chips">
-                        {bookLabel && <span className="focus-lesson">{bookLabel}</span>}
-                        {ctx && (ctx.posLabel || ctx.charCountLabel) && (
-                          <div className="recall-meta-pills focus-meta-pills">
-                            {ctx.posLabel && <span className="recall-pos-pill">{ctx.posLabel}</span>}
-                            <span className="recall-slot-pill">
-                              {ctx.charCountLabel}
-                              <span className="recall-slots-preview zh" lang="zh-CN" aria-hidden="true">{ctx.slots}</span>
-                            </span>
+                )}
+              </div>
+
+              {/* ASKING VIEW */}
+              {!revealed && (
+                <>
+                  <div className="focus-prompt">
+                    <span className="focus-prompt-kicker">{promptLabel}</span>
+                    {isReflexActive && reflexCue ? (
+                      <>
+                        <h1 style={{ fontSize: 19, lineHeight: 1.35 }}>{reflexCue.situationId}</h1>
+                        <p className="recall-other-meanings">“{reflexCue.partnerId}”</p>
+                        <button
+                          type="button"
+                          className="focus-hint-mini"
+                          style={{ marginTop: 6 }}
+                          onClick={() =>
+                            void speak(reflexCue.partnerZh, { voice: 'zh-CN-YunxiNeural', rate: 0 })
+                          }
+                        >
+                          🔊 Dengar pemicu
+                        </button>
+                      </>
+                    ) : hideMeaning ? (
+                      <ListenCue text={zh} />
+                    ) : skill === 'reading' ? (
+                      <h1 lang="zh-CN">{zh}</h1>
+                    ) : (
+                      <>
+                        <h1>{ctx?.coreMeaning || word?.en}</h1>
+                        {ctx?.otherMeanings && <p className="recall-other-meanings">{ctx.otherMeanings}</p>}
+                        {ctx?.sentence && (
+                          <div className="focus-sentence">
+                            <p lang="zh-CN">{ctx.sentence.zh}</p>
                           </div>
                         )}
-                        {chance !== null && (
-                          <span className="focus-chance" data-level={chance >= 0.8 ? 'high' : chance >= 0.5 ? 'mid' : 'low'}>
-                            <i style={{ ['--chance' as string]: chance }} aria-hidden="true" />
-                            {t('Memory {n}%', { n: Math.round(chance * 100) })}
-                          </span>
+                      </>
+                    )}
+                  </div>
+
+                  {skill === 'writing' && word ? (
+                    <Suspense fallback={<p role="status">{t('Loading…')}</p>}>
+                      <WritingRecall
+                        key={`${index}:${zh}`}
+                        word={word}
+                        onAttempt={(correct, assisted) => {
+                          const elapsedMs = Math.max(200, Date.now() - cardStartedAt.current)
+                          setHelped(assisted)
+                          const res = evaluateRecallAttempt({
+                            input: correct ? zh : '？',
+                            word: {
+                              zh: word.zh,
+                              pinyin: word.pinyin,
+                              en: bilingual.en || word.en,
+                              id: bilingual.id || word.en,
+                            },
+                            mode: 'writing',
+                            hintsUsed: assisted ? 1 : 0,
+                            responseMs: elapsedMs,
+                            priorConsecutiveCorrect: gradStatus.streak,
+                            peers,
+                            inputMethod: 'handwriting',
+                          })
+                          finishWithProximity(res, correct ? zh : '', elapsedMs)
+                        }}
+                        onType={() => setSkillOverride('recall')}
+                      />
+                    </Suspense>
+                  ) : quickSelfMode ? (
+                    <div className="focus-actions focus-actions-single">
+                      <button
+                        type="button"
+                        className="focus-primary"
+                        onClick={() => {
+                          playReveal()
+                          setRevealed(true)
+                          setShownAt(Date.now())
+                          setRatingReady(false)
+                        }}
+                      >
+                        Lihat jawaban
+                      </button>
+                    </div>
+                  ) : (
+                    <form
+                      className="focus-form"
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        submitAnswer(answer, 'typed')
+                      }}
+                    >
+                      <label className="sr-only" htmlFor="recall-answer">
+                        {t('Your answer')}
+                      </label>
+                      <div className="focus-input-row">
+                        <input
+                          ref={answerInputRef}
+                          id="recall-answer"
+                          value={answer}
+                          onChange={(e) => setAnswer(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229))
+                              e.preventDefault()
+                          }}
+                          placeholder={
+                            isReflexActive
+                              ? 'Ucapkan / ketik respon natural…'
+                              : skill === 'reading'
+                                ? 'Arti atau pinyin (shuxi)…'
+                                : skill === 'listening'
+                                  ? 'Hanzi, pinyin, atau arti…'
+                                  : t('Type the Hanzi here')
+                          }
+                          autoComplete="off"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          lang={skill === 'recall' ? 'zh-CN' : undefined}
+                        />
+                        {speechSupported && (
+                          <button
+                            type="button"
+                            className={`focus-mic-btn${recSnap.status === 'listening' ? ' is-listening' : ''}`}
+                            onClick={toggleMic}
+                            aria-label={recSnap.status === 'listening' ? 'Hentikan mikrofon' : 'Ucapkan Mandarin'}
+                            aria-pressed={recSnap.status === 'listening'}
+                            title="Ucapkan Mandarin"
+                          >
+                            <MicSvg size={18} />
+                          </button>
                         )}
+                        <button
+                          type="submit"
+                          className="focus-check-icon-btn"
+                          disabled={!answer.trim()}
+                          aria-label={t('Check')}
+                          title={t('Check')}
+                        >
+                          <CheckIcon size={20} />
+                        </button>
                       </div>
-                      <ol className="focus-ladder" aria-label={t('Memory stage')}>
-                        {MEMORY_STEPS.map((label, step) => (
-                          <li key={label} data-state={step < stage ? 'past' : step === stage ? 'now' : 'next'} aria-current={step === stage ? 'step' : undefined}><i /><span>{label}</span></li>
-                        ))}
-                      </ol>
-                      {(ctx?.whenCue || ctx?.disambiguation) && (
-                        <div className="focus-cue-note">
-                          {ctx.whenCue && <p className="recall-when-cue"><span>{t('Usage cue')}</span> {ctx.whenCue}</p>}
-                          {ctx.disambiguation && <p className="recall-disambiguation">{ctx.disambiguation}</p>}
+
+                      {recSnap.status === 'listening' && (
+                        <p className="focus-mic-status" role="status">
+                          🎙️ Mendengarkan… {recSnap.interim}
+                        </p>
+                      )}
+                      {recSnap.error && (
+                        <p className="focus-mic-error" role="status">
+                          {recSnap.error}
+                        </p>
+                      )}
+
+                      {hint > 0 && word && (
+                        <div className="focus-hints" aria-live="polite">
+                          {hintSteps.slice(0, hint).map((step) => (
+                            <div className="focus-hint" key={step}>
+                              <span>
+                                {step === 'pinyin'
+                                  ? t('Pinyin')
+                                  : step === 'meaning'
+                                    ? t('Meaning')
+                                    : step === 'example'
+                                      ? 'Contoh'
+                                      : t('First character')}
+                              </span>
+                              <strong lang={step === 'first' || step === 'example' ? 'zh-CN' : undefined}>
+                                {step === 'pinyin'
+                                  ? word.pinyin
+                                  : step === 'meaning'
+                                    ? safeMeaning || word.en
+                                    : step === 'example'
+                                      ? example?.zh || primaryDisplayMeaning.slice(0, 3) + '…'
+                                      : `${first[0]}${'＿'.repeat(Math.max(0, first.length - 1))}`}
+                              </strong>
+                            </div>
+                          ))}
                         </div>
                       )}
-                    </div>
-                  </details>
-                </form>
+
+                      <div className="focus-micro-bar">
+                        <button type="button" className="focus-hint-mini" onClick={nextHint}>
+                          💡 {t('Hint')}
+                          <span className="focus-hint-steps" aria-hidden="true">
+                            {[0, 1].map((step) => (
+                              <i key={step} data-on={step < hint} />
+                            ))}
+                          </span>
+                        </button>
+                        <button type="button" className="focus-dunno" onClick={dontKnow}>
+                          {t("I don't know")}
+                        </button>
+                      </div>
+
+                      <details className="focus-info-disclosure">
+                        <summary>Detail & memori</summary>
+                        <div className="focus-info-body reveal-fade-in">
+                          <div className="focus-chips">
+                            {ctx && (ctx.posLabel || ctx.charCountLabel) && (
+                              <div className="recall-meta-pills focus-meta-pills">
+                                {ctx.posLabel && <span className="recall-pos-pill">{ctx.posLabel}</span>}
+                                <span className="recall-slot-pill">
+                                  {ctx.charCountLabel}
+                                  <span className="recall-slots-preview zh" lang="zh-CN" aria-hidden="true">
+                                    {ctx.slots}
+                                  </span>
+                                </span>
+                              </div>
+                            )}
+                            {chance !== null && (
+                              <span
+                                className="focus-chance"
+                                data-level={chance >= 0.8 ? 'high' : chance >= 0.5 ? 'mid' : 'low'}
+                              >
+                                <i style={{ ['--chance' as string]: chance }} aria-hidden="true" />
+                                {t('Memory {n}%', { n: Math.round(chance * 100) })}
+                              </span>
+                            )}
+                          </div>
+                          <ol className="focus-ladder" aria-label={t('Memory stage')}>
+                            {MEMORY_STEPS.map((label, step) => (
+                              <li
+                                key={label}
+                                data-state={step < stage ? 'past' : step === stage ? 'now' : 'next'}
+                                aria-current={step === stage ? 'step' : undefined}
+                              >
+                                <i />
+                                <span>{label}</span>
+                              </li>
+                            ))}
+                          </ol>
+                          {(ctx?.whenCue || ctx?.disambiguation) && (
+                            <div className="focus-cue-note">
+                              {ctx.whenCue && (
+                                <p className="recall-when-cue">
+                                  <span>{t('Usage cue')}</span> {ctx.whenCue}
+                                </p>
+                              )}
+                              {ctx.disambiguation && <p className="recall-disambiguation">{ctx.disambiguation}</p>}
+                            </div>
+                          )}
+                        </div>
+                      </details>
+                    </form>
+                  )}
+                </>
               )}
-              {!revealed && selfMode && (
-                <div className="focus-actions focus-actions-single">
-                  <button type="button" className="focus-primary" onClick={() => { playReveal(); reveal() }}>{t('Show answer')}</button>
-                </div>
-              )}
+
+              {/* REVEALED VIEW: Proximity Meter + Complete Answer + Graduation Ladder */}
               {revealed && (
                 <section className="focus-answer" aria-live="polite">
-                  {verdict !== 'self' && (
-                    <p className="focus-verdict" data-verdict={verdict}>
-                      <span aria-hidden="true">{verdict === 'correct' ? '✓' : verdict === 'wrong' ? '✕' : verdict === 'unknown' ? '?' : '•'}</span>
-                      {verdict === 'correct'
-                        ? t('Correct')
-                        : verdict === 'wrong'
-                          ? t('Not quite')
-                          : verdict === 'unknown'
-                            ? t('Not remembered yet')
-                            : t('With a hint')}
-                      {verdict === 'wrong' && tried && <s lang="zh-CN">{tried}</s>}
-                    </p>
+                  {proximity && !quickSelfMode && (
+                    <div className="focus-prox-card" data-zone={proximity.zone}>
+                      <div className="focus-prox-head">
+                        <strong className="focus-prox-badge">{proximity.badge}</strong>
+                        <span className="focus-prox-metrics">
+                          <b>{proximity.score}%</b>
+                          {responseMs > 0 && !gaveUp && <small>{(responseMs / 1000).toFixed(1)}d</small>}
+                        </span>
+                      </div>
+                      <div className="focus-prox-bar" aria-hidden="true">
+                        <i style={{ width: `${Math.max(4, proximity.score)}%` }} />
+                      </div>
+                      <p className="focus-prox-reason">
+                        {proximity.reason}
+                        {tried && proximity.zone !== 'exact' && (
+                          <span className="focus-prox-typed"> · Jawabanmu: {tried}</span>
+                        )}
+                      </p>
+
+                      {proximity.canQuickFix && !quickFixed && (
+                        <form className="focus-quickfix" onSubmit={handleQuickFixSubmit}>
+                          <input
+                            type="text"
+                            value={quickFixText}
+                            onChange={(e) => setQuickFixText(e.target.value)}
+                            placeholder={skill === 'reading' ? `Ketik ulang: ${word?.pinyin}` : `Ketik ulang: ${zh}`}
+                            autoComplete="off"
+                            autoCorrect="off"
+                            spellCheck={false}
+                          />
+                          <button type="submit" disabled={!quickFixText.trim()}>
+                            Latih ✓
+                          </button>
+                        </form>
+                      )}
+                      {quickFixed && <p className="focus-quickfix-ok">✓ Mantap, terekam!</p>}
+                    </div>
                   )}
-                  <div data-reveal={answerReveal.at(0)} data-reveal-kind="hanzi">
+
+                  <div className="focus-answer-hero" data-reveal={answerReveal.at(0)} data-reveal-kind="hanzi">
                     <h2 lang="zh-CN">{zh}</h2>
                     <p className="focus-pinyin">{word?.pinyin}</p>
                     <HearButton text={zh} label={t('Hear the word')} />
                   </div>
-                  <p className="focus-meaning" data-reveal={answerReveal.at(1)}>{word?.en}</p>
 
-                  <div className="focus-post-toggles" data-reveal={answerReveal.at(2)}>
-                    {example && (
+                  <div className="focus-bilingual-meaning" data-reveal={answerReveal.at(1)}>
+                    <p className="focus-meaning">{primaryDisplayMeaning}</p>
+                    {secondaryDisplayMeaning && <p className="focus-meaning-alt">{secondaryDisplayMeaning}</p>}
+                  </div>
+
+                  {isReflexActive && reflexCue && (
+                    <div className="focus-prox-card" data-zone="exact">
+                      <div className="focus-prox-head">
+                        <strong className="focus-prox-badge">🗣️ Respon Native</strong>
+                        <HearButton text={reflexCue.targetZh} label="Dengar respon" />
+                      </div>
+                      <p style={{ margin: '4px 0 0', fontWeight: 700, fontSize: 16 }} lang="zh-CN">
+                        {reflexCue.targetZh}
+                      </p>
+                      <p className="focus-prox-reason">
+                        {reflexCue.targetPinyin} · {reflexCue.targetId}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Memory Graduation Ladder (1× → 2× → 3× 🛡️ AMAN) */}
+                  <div className="focus-grad-card" data-reveal={answerReveal.at(2)}>
+                    <div className="focus-grad-steps" aria-label="Progres menuju Aman">
+                      {[1, 2, 3].map((step) => {
+                        const reached = nextStreakPreview >= step
+                        const isSafeStep = step === 3
+                        return (
+                          <span
+                            key={step}
+                            className={`focus-grad-step${reached ? ' is-reached' : ''}${isSafeStep && reached ? ' is-safe' : ''}`}
+                          >
+                            {isSafeStep ? '🛡️ Aman' : `${step}×`}
+                          </span>
+                        )
+                      })}
+                    </div>
+                    {recommendedPreview && (
+                      <div className="focus-grad-schedule">
+                        Kembali <b>{whenText(recommendedPreview.due, now)}</b> · {dateText(recommendedPreview.due, now)}
+                      </div>
+                    )}
+                    {willAutoRequeue && (
+                      <div className="focus-requeue-badge">🔁 Diulang 2–3 kartu lagi di sesi ini</div>
+                    )}
+                    {proximity?.offerEndRequeue && (
+                      <button
+                        type="button"
+                        className={`focus-opt-requeue${optEndRequeue ? ' is-on' : ''}`}
+                        onClick={() => setOptEndRequeue((v) => !v)}
+                      >
+                        {optEndRequeue ? '✓ Akan diulang di akhir sesi' : '+ Ulang di akhir sesi'}
+                      </button>
+                    )}
+                  </div>
+
+                  {example && (
+                    <div className="focus-post-toggles" data-reveal={answerReveal.at(2)}>
                       <button
                         type="button"
                         className="focus-reveal-toggle"
@@ -587,21 +1179,10 @@ export function ReviewFlow({
                           setOpenExample((v) => !v)
                         }}
                       >
-                        📖 {openExample ? 'Tutup contoh kalimat ▴' : 'Lihat contoh & arti kalimat ▾'}
+                        📖 {openExample ? 'Tutup contoh ▴' : 'Contoh kalimat ▾'}
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="focus-reveal-toggle"
-                      aria-expanded={openDetails}
-                      onClick={() => {
-                        playReveal()
-                        setOpenDetails((v) => !v)
-                      }}
-                    >
-                      💡 {openDetails ? 'Tutup catatan & memori ▴' : 'Catatan & jadwal memori ▾'}
-                    </button>
-                  </div>
+                    </div>
+                  )}
 
                   {example && openExample && (
                     <div className="focus-example reveal-fade-in">
@@ -610,84 +1191,77 @@ export function ReviewFlow({
                       <HearButton text={example.zh} label={t('Hear the line')} />
                     </div>
                   )}
-
-                  {openDetails && (
-                    <div className="focus-details-box reveal-fade-in">
-                      <div className="focus-chips">
-                        {bookLabel && <span className="focus-lesson">{bookLabel}</span>}
-                        {history.total > 0 && <span className="focus-history">{t('{right} of {total} right', history)}</span>}
-                        {ifRight && (
-                          <span className="focus-lesson">
-                            📅 {whenText(ifRight.due, now)}
-                          </span>
-                        )}
-                      </div>
-                      <ol className="focus-ladder" aria-label={t('Memory stage')}>
-                        {MEMORY_STEPS.map((label, step) => (
-                          <li key={label} data-state={step < stage ? 'past' : step === stage ? 'now' : 'next'}><i /><span>{label}</span></li>
-                        ))}
-                      </ol>
-                      {(ctx?.whenCue || ctx?.disambiguation) && (
-                        <div className="focus-cue-note">
-                          {ctx.whenCue && <p className="recall-when-cue"><span>{t('Usage cue')}</span> {ctx.whenCue}</p>}
-                          {ctx.disambiguation && <p className="recall-disambiguation">{ctx.disambiguation}</p>}
-                        </div>
-                      )}
-                    </div>
-                  )}
                 </section>
               )}
             </div>
           </div>
         )}
       </main>
+
+      {/* STICKY FOOTER: 1-Tap Auto-Next + Collapsible Manual Override */}
       {!loading && !empty && !done && revealed && (
         <footer className="focus-foot">
-          {failed && !selfMode && <p className="focus-foot-question">{t('How badly did you forget?')}</p>}
-          <div className="focus-timeline" aria-hidden="true">
-            <div className="focus-timeline-track">
-              {TICKS.map((tick) => (
-                <span key={tick.label} style={{ left: `${timelinePosition(now + tick.at, now) * 100}%` }}>{tick.label}</span>
-              ))}
-              {choices.map((choice) =>
-                previews[choice.key] ? (
-                  <i
-                    key={choice.key}
-                    data-tone={choice.key}
-                    data-active={choice.key === activeKey}
-                    style={{ left: `${timelinePosition(previews[choice.key].due, now) * 100}%` }}
-                  />
-                ) : null,
-              )}
-            </div>
-            {activeKey && previews[activeKey] && (
-              <p className="focus-timeline-date">
-                {t('Next recall')}: <b>{dateText(previews[activeKey].due, now)}</b>
-              </p>
-            )}
-          </div>
-          {choices.length === 1 ? (
-            <button className="focus-primary focus-continue" disabled={!ratingReady} onClick={() => rate(choices[0])}>
-              {LABELS[choices[0].key]}
-              <span className="focus-next-date">{previews[choices[0].key] ? whenText(previews[choices[0].key].due, now) : ''}</span>
-            </button>
-          ) : (
-            <div className="focus-ratings" style={{ gridTemplateColumns: `repeat(${choices.length}, minmax(0, 1fr))` }}>
-              {choices.map((choice) => (
+          {quickSelfMode ? (
+            <div className="focus-ratings" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+              {MANUAL_RATINGS.map(({ rating, label }) => (
                 <button
-                  key={choice.key}
-                  data-rating={choice.rating}
-                  data-tone={choice.key}
+                  key={rating}
+                  type="button"
+                  data-rating={rating}
+                  data-tone={rating}
                   disabled={!ratingReady}
-                  onPointerEnter={() => setFocusKey(choice.key)}
-                  onFocus={() => setFocusKey(choice.key)}
-                  onClick={() => rate(choice)}
+                  onClick={() => commitRating(rating, undefined, true)}
                 >
-                  <strong>{LABELS[choice.key]}</strong>
-                  <span>{previews[choice.key] ? whenText(previews[choice.key].due, now) : ''}</span>
+                  <strong>{label}</strong>
+                  <span>{manualPreviews[rating] ? whenText(manualPreviews[rating].due, now) : ''}</span>
                 </button>
               ))}
             </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="focus-primary focus-continue"
+                data-zone={proximity?.zone ?? 'exact'}
+                disabled={!ratingReady}
+                onClick={() => commitRating(effectiveRating, effectiveDelayDays, false)}
+              >
+                <span>
+                  {effectiveRating === 'again' ? 'Ulang nanti' : 'Lanjut'}
+                </span>
+                <span className="focus-next-date">
+                  {recommendedPreview ? whenText(recommendedPreview.due, now) : ''}
+                </span>
+              </button>
+
+              <div className="focus-manual-wrap">
+                <button
+                  type="button"
+                  className="focus-manual-toggle"
+                  aria-expanded={openManual}
+                  onClick={() => setOpenManual((v) => !v)}
+                >
+                  {openManual ? 'Sembunyikan penilaian manual ▴' : 'Ubah penilaian manual ▾'}
+                </button>
+                {openManual && (
+                  <div className="focus-ratings focus-manual-grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+                    {MANUAL_RATINGS.map(({ rating, label }) => (
+                      <button
+                        key={rating}
+                        type="button"
+                        data-rating={rating}
+                        data-tone={rating}
+                        disabled={!ratingReady}
+                        onClick={() => commitRating(rating, undefined, true)}
+                      >
+                        <strong>{label}</strong>
+                        <span>{manualPreviews[rating] ? whenText(manualPreviews[rating].due, now) : ''}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
           )}
         </footer>
       )}
@@ -695,8 +1269,8 @@ export function ReviewFlow({
   )
 }
 
-/** The review ends on the same win as a lesson: streak and today's ring. */
-function ReviewWin() {
+/** The review ends with session proximity summary, Aman graduations, streak, and daily ring. */
+function ReviewWin({ stats }: { stats: SessionStats }) {
   const store = useStore()
   const [burst, setBurst] = useState(0)
   useEffect(() => {
@@ -705,17 +1279,43 @@ function ReviewWin() {
     return () => window.clearTimeout(timer)
   }, [])
   const goal = store.today.cards / DAILY_GOAL
+  const avgScore = stats.gradedCount > 0 ? Math.round(stats.totalScore / stats.gradedCount) : 100
+
   return (
-    <div className="duo-victory-day focus-win">
+    <div className="focus-win-stack">
       <Fireworks token={burst} />
-      <span className="duo-victory-streak"><Flame size={30} /><b>{store.streak}</b><small>{t('day streak')}</small></span>
-      <span className="duo-victory-goal">
-        <GoalRing value={goal} size={54} stroke={6} />
-        <span>
-          <b>{goal >= 1 ? t('Daily goal done') : t('{n} of {goal} today', { n: store.today.cards, goal: DAILY_GOAL })}</b>
-          <small>{goal >= 1 ? t('Come back tomorrow to keep the flame.') : t('One more session fills the ring.')}</small>
+      <div className="focus-win-grid" aria-label="Ringkasan sesi recall">
+        <div className="focus-win-metric">
+          <strong>🛡️ {stats.newlySafe}</strong>
+          <span>Naik Aman</span>
+        </div>
+        <div className="focus-win-metric">
+          <strong>🟡 {stats.almostCount}</strong>
+          <span>Dikit lagi</span>
+        </div>
+        <div className="focus-win-metric">
+          <strong>🔁 {stats.requeuedSuccess}</strong>
+          <span>Diulang & bisa</span>
+        </div>
+        <div className="focus-win-metric">
+          <strong>🎯 {avgScore}%</strong>
+          <span>Skor rata-rata</span>
+        </div>
+      </div>
+      <div className="duo-victory-day focus-win">
+        <span className="duo-victory-streak">
+          <Flame size={30} />
+          <b>{store.streak}</b>
+          <small>{t('day streak')}</small>
         </span>
-      </span>
+        <span className="duo-victory-goal">
+          <GoalRing value={goal} size={54} stroke={6} />
+          <span>
+            <b>{goal >= 1 ? t('Daily goal done') : t('{n} of {goal} today', { n: store.today.cards, goal: DAILY_GOAL })}</b>
+            <small>{goal >= 1 ? t('Come back tomorrow to keep the flame.') : t('One more session fills the ring.')}</small>
+          </span>
+        </span>
+      </div>
     </div>
   )
 }

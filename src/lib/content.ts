@@ -8,8 +8,39 @@ import { formatDictionaryDefinition, naturalChineseSegments } from './dictionary
 import type { BookData, GrammarPoint, IndexedVocab, Lesson, LessonText, Vocab } from './types'
 
 const data = raw as unknown as BookData
+const englishByZh = new Map<string, string>()
+const indonesianByZh = new Map<string, string>()
+
+// Snapshot original English & Indonesian glosses before overlay mutates `data` in place,
+// so Active Recall can accept and display BOTH Bahasa Indonesia and English regardless of UI language.
+for (let i = 0; i < data.vocabIndex.length; i++) {
+  const v = data.vocabIndex[i]
+  if (v.zh && v.en) englishByZh.set(v.zh, v.en)
+  const ov = (idOverlay as unknown as Overlay)[`vocabIndex.${i}.en`]
+  if (v.zh && ov?.[1]) indonesianByZh.set(v.zh, ov[1])
+}
+for (let li = 0; li < data.lessons.length; li++) {
+  const l = data.lessons[li]
+  for (let vi = 0; vi < l.vocab.length; vi++) {
+    const v = l.vocab[vi]
+    if (v.zh && v.en) englishByZh.set(v.zh, v.en)
+    const ov = (idOverlay as unknown as Overlay)[`lessons.${li}.vocab.${vi}.en`]
+    if (v.zh && ov?.[1]) indonesianByZh.set(v.zh, ov[1])
+  }
+}
+
 // Meanings, translations and explanations come from the overlay in the learner's language.
 if (getLang() === 'id') applyOverlay(data, idOverlay as unknown as Overlay)
+
+export function bilingualMeanings(zh: string): { id: string; en: string } {
+  const current = byZh.get(zh)?.en ?? cachedDictionaryEntry(zh)?.en ?? ''
+  const en = englishByZh.get(zh) ?? (getLang() === 'en' ? current : cachedDictionaryEntry(zh)?.en ?? '')
+  const id = indonesianByZh.get(zh) ?? (getLang() === 'id' ? current : '')
+  return {
+    id: id || current,
+    en: en || current,
+  }
+}
 
 export const book = data.book
 export const lessons: Lesson[] = data.lessons
