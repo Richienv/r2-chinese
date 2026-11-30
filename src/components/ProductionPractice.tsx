@@ -14,7 +14,7 @@ import {
   type ProductionResult,
 } from '../lib/production'
 import { canRecognizeMandarin, createMandarinRecognition, type RecognitionSnapshot } from '../lib/recognition'
-import { playCorrect, playListen, playReveal, playWrong } from '../lib/sfx'
+import { playCorrect, playReveal, playWrong } from '../lib/sfx'
 import { stopSpeech } from '../lib/speech'
 import { t } from '../lib/i18n'
 import type { GrammarExample, LessonText, TextLine } from '../lib/types'
@@ -552,7 +552,6 @@ export function ResponsePractice({
     onVoiceStart?.()
     stopSpeech()
     baseTranscript.current = latestValue.current.trim()
-    playListen()
     recognizer.current?.start()
   }
 

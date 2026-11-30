@@ -46,7 +46,13 @@ interface FighterSummary {
   retentionPct: number
 }
 
-export function CoupleComparePanel({ markReadOnMount = false }: { markReadOnMount?: boolean }) {
+export function CoupleComparePanel({
+  markReadOnMount = false,
+  onOpenFullRoom,
+}: {
+  markReadOnMount?: boolean
+  onOpenFullRoom?: () => void
+}) {
   const s = useStore()
   const { activeId, member, partner, names } = useCoupleProfile()
   const [hsk1Progress, setHsk1Progress] = useState(readHsk1Progress)
@@ -66,12 +72,16 @@ export function CoupleComparePanel({ markReadOnMount = false }: { markReadOnMoun
     if (snap) setPartnerSnap(snap)
     setFeed(shared.events)
     if (markReadOnMount && shared.events[0]) {
-      markCoupleFeedSeen(shared.events[0].at)
+      markCoupleFeedSeen(shared.events[0].at, activeId)
     }
   }, [activeId, markReadOnMount])
 
   useEffect(() => {
     void loadShared()
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadShared()
+    }, 10_000)
+    return () => window.clearInterval(timer)
   }, [loadShared])
 
   const todayK = dayKey()
@@ -147,7 +157,7 @@ export function CoupleComparePanel({ markReadOnMount = false }: { markReadOnMoun
         names,
       })
       setFeed(updated)
-      if (updated[0]) markCoupleFeedSeen(updated[0].at)
+      if (updated[0]) markCoupleFeedSeen(updated[0].at, activeId)
       setChatText('')
     } finally {
       setSending(false)
@@ -166,6 +176,16 @@ export function CoupleComparePanel({ markReadOnMount = false }: { markReadOnMoun
 
   return (
     <div className="cc-panel">
+      {onOpenFullRoom && (
+        <button
+          type="button"
+          className="btn"
+          style={{ width: '100%', minHeight: 42, fontSize: 13 }}
+          onClick={onOpenFullRoom}
+        >
+          Buka Berdua →
+        </button>
+      )}
       <div className="cc-duel-grid">
         {fighters.map((f) => (
           <div

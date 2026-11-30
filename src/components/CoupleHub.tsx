@@ -16,7 +16,19 @@ import { CoupleComparePanel } from './CoupleComparePanel'
 import { LockIcon } from './Icons'
 import '../styles/couple-hub.css'
 
-export function CoupleHub({ openSheetExternal, onCloseExternal }: { openSheetExternal?: boolean; onCloseExternal?: () => void }) {
+export function CoupleHub({
+  openSheetExternal,
+  onCloseExternal,
+  onOpenCouple,
+  unreadOverride,
+  partnerOnline = false,
+}: {
+  openSheetExternal?: boolean
+  onCloseExternal?: () => void
+  onOpenCouple?: () => void
+  unreadOverride?: number
+  partnerOnline?: boolean
+}) {
   const s = useStore()
   const { activeId, member, partner, names } = useCoupleProfile()
   const [partnerSnap, setPartnerSnap] = useState<PartnerSnapshot | null>(null)
@@ -63,7 +75,7 @@ export function CoupleHub({ openSheetExternal, onCloseExternal }: { openSheetExt
     nowMs: Date.now(),
   }).level
 
-  const unread = countUnreadPartnerEvents(feed, activeId)
+  const unread = typeof unreadOverride === 'number' ? unreadOverride : countUnreadPartnerEvents(feed, activeId)
   const partnerBeast = partnerSnap?.beast ?? LEGENDARY_BEASTS[0]
   const partnerSprite = getTrainerAssetSrc(partnerBeast, getPartnerId(activeId))
 
@@ -92,9 +104,13 @@ export function CoupleHub({ openSheetExternal, onCloseExternal }: { openSheetExt
         <button
           type="button"
           className="ch-partner-chip"
-          title={`Anda Lv ${myLevel} · Klik untuk lihat ${partner.name} & Chat`}
-          onClick={() => setSheetOpen(true)}
+          title={`Anda Lv ${myLevel} · Klik untuk buka Ruang Berdua bersama ${partner.name}`}
+          onClick={() => {
+            if (onOpenCouple) onOpenCouple()
+            else setSheetOpen(true)
+          }}
         >
+          {partnerOnline && <span className="ch-online-dot" aria-label="Online" />}
           <img
             src={partnerSprite}
             alt=""

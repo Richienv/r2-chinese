@@ -13,6 +13,7 @@ import {
 } from '../components/Hear'
 import { CheckIcon, ChevronLeft, CloseIcon } from '../components/Icons'
 import { SaveStar } from '../components/SaveStar'
+import { StudyMusic } from '../components/StudyMusic'
 import { Writer } from '../components/Writer'
 import { focusChar, getLesson, sameCharWords } from '../lib/content'
 import { t } from '../lib/i18n'
@@ -189,6 +190,7 @@ export function LessonFlow({
         >
           <ChevronLeft />
         </button>
+        <StudyMusic compact />
         <div className="step-bar">
           <i style={{ width: `${Math.min(100, progress)}%` }} />
         </div>

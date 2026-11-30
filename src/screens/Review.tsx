@@ -211,7 +211,7 @@ export function ReviewFlow({
     : null
   const safeMeaning = ctx ? (ctx.otherMeanings ? `${ctx.coreMeaning}; ${ctx.otherMeanings}` : ctx.coreMeaning) : (word?.en ?? '')
   const hintSteps = style === 'dictation' ? (['meaning', 'first'] as const) : (['pinyin', 'first'] as const)
-  const answerReveal = useStagedReveal(ANSWER_STAGES, `${index}:${zh}`, revealed)
+  const answerReveal = useStagedReveal(ANSWER_STAGES, `${index}:${zh}`, revealed, true)
   const now = shownAt || Date.now()
   const placementPass = placement && checked && !hadMiss && !helped
   const previews = card

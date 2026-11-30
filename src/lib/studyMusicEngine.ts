@@ -1,4 +1,11 @@
-/** A separate music bus with native background HTML5 playback + multi-reason speech/reveal ducking. */
+/**
+ * Hybrid Web Audio + HTML5 study music engine:
+ * - Real Web Audio GainNodes (separate masterGain for volume + duckGain for 0.18x speech ducking)
+ *   so volume slider & auto-ducking work 100% on iOS Safari & iOS Home Screen PWA (where audio.volume is read-only).
+ * - Real warm Muffled filter chain (850Hz lowpass + 240Hz +3.5dB warmth lowshelf) with smooth dry/wet crossfade.
+ * - Automatic iOS foreground/interruption recovery + MediaSession lock-screen metadata & controls.
+ * - Zero double audio.load() on track switch.
+ */
 export const MUSIC_KEY = 'yulu.study-music.v1'
 
 export interface MusicTrack {
@@ -28,7 +35,9 @@ type Dependencies = {
   random?: () => number
   resolveSrcSync?: (track: MusicTrack) => string | null
   resolveSrc?: (track: MusicTrack) => Promise<string>
-  onTrackActivate?: (track: MusicTrack) => void
+  onTrackActivate?: (track: MusicTrack, opts?: { playing?: boolean }) => void
+  onConfigureAudioSession?: () => void
+  isPageHidden?: () => boolean
   syncMediaSession?: (opts: {
     track: MusicTrack
     playing: boolean
@@ -43,6 +52,13 @@ type Dependencies = {
 }
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n))
+
+function sameAudioSrc(current: string, target: string): boolean {
+  if (!current || !target) return false
+  if (current === target) return true
+  if (target.startsWith('/') && current.endsWith(target)) return true
+  return false
+}
 
 export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Dependencies) {
   if (!tracks.length) throw new Error('Music library is empty')
@@ -60,11 +76,12 @@ export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Depe
   try {
     const saved = JSON.parse(deps.storage?.getItem(MUSIC_KEY) ?? '{}')
     if (saved && typeof saved === 'object') {
-      state.volume = typeof saved.volume === 'number' && Number.isFinite(saved.volume) ? clamp(saved.volume) : 0.35
+      state.volume =
+        typeof saved.volume === 'number' && Number.isFinite(saved.volume) ? clamp(saved.volume) : 0.35
       state.trackId = tracks.some((t) => t.id === saved.trackId) ? saved.trackId : tracks[0].id
       state.muffled = saved.muffled === true
       state.repeat = saved.repeat === true
-      // Intentionally ignore the old saved `on`: starting always requires a user tap.
+      // Intentionally ignore saved `on`: starting always requires a user tap.
     }
   } catch {
     /* A malformed preference must not prevent studying. */
@@ -73,11 +90,14 @@ export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Depe
   let node: HTMLAudioElement | undefined
   let context: AudioContext | undefined
   let master: GainNode | undefined
+  let duckGain: GainNode | undefined
   let dry: GainNode | undefined
   let wet: GainNode | undefined
+  let webAudioFailed = false
   let volumeTimer: ReturnType<typeof setInterval> | undefined
   let generation = 0
   let intended = false
+  let resumeOnVisible = false
   let sleepTimer: ReturnType<typeof setTimeout> | undefined
   let lastPosSync = 0
   const duckReasons = new Set<string>()
@@ -85,6 +105,11 @@ export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Depe
   const emit = () => listeners.forEach((fn) => fn())
 
   const currentTrack = () => tracks.find((t) => t.id === state.trackId) ?? tracks[0]
+
+  const isHidden = () =>
+    deps.isPageHidden
+      ? deps.isPageHidden()
+      : typeof document !== 'undefined' && document.visibilityState === 'hidden'
 
   function save() {
     try {
@@ -102,10 +127,19 @@ export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Depe
     }
   }
 
-  function ramp(param: AudioParam, value: number, time = 0.08) {
+  function ramp(param: AudioParam, value: number, time = 0.06, immediate = false) {
     if (!context) return
     const now = context.currentTime
-    param.cancelScheduledValues(now)
+    if (typeof param.cancelScheduledValues === 'function') {
+      param.cancelScheduledValues(now)
+    }
+    if (immediate || typeof param.setTargetAtTime !== 'function') {
+      if (typeof param.setValueAtTime === 'function') {
+        param.setValueAtTime(value, now)
+      }
+      param.value = value
+      return
+    }
     param.setTargetAtTime(value, now, time)
   }
 
@@ -120,13 +154,14 @@ export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Depe
       try {
         node.volume = target
       } catch {
-        /* Some mobile OS browsers treat HTMLAudioElement.volume as read-only. */
+        /* iOS Safari treats HTMLAudioElement.volume as read-only. */
       }
       return
     }
     clearInterval(volumeTimer)
     let step = 0
-    const startVol = typeof node.volume === 'number' && Number.isFinite(node.volume) ? node.volume : target
+    const startVol =
+      typeof node.volume === 'number' && Number.isFinite(node.volume) ? node.volume : target
     const steps = 6
     volumeTimer = setInterval(() => {
       step++
@@ -145,10 +180,19 @@ export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Depe
   }
 
   function mix(immediate = false) {
-    if (master && dry && wet) {
-      ramp(master.gain, state.volume * (state.ducked ? 0.18 : 1), state.ducked ? 0.035 : 0.16)
-      ramp(dry.gain, state.muffled ? 0 : 1)
-      ramp(wet.gain, state.muffled ? 1 : 0)
+    if (master && duckGain && dry && wet) {
+      // Keep native element volume at 1.0 when Web Audio owns gain so Desktop doesn't double-attenuate
+      if (node) {
+        try {
+          node.volume = 1
+        } catch {
+          /* read-only on iOS */
+        }
+      }
+      ramp(master.gain, state.volume, 0.025, immediate)
+      ramp(duckGain.gain, state.ducked ? 0.18 : 1, state.ducked ? 0.035 : 0.16, immediate)
+      ramp(dry.gain, state.muffled ? 0 : 1, 0.06, immediate)
+      ramp(wet.gain, state.muffled ? 1 : 0, 0.06, immediate)
       return
     }
     syncNativeVolume(immediate)
@@ -162,7 +206,9 @@ export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Depe
         ? node.duration
         : track.seconds
     const pos =
-      node && typeof node.currentTime === 'number' && Number.isFinite(node.currentTime) ? node.currentTime : 0
+      node && typeof node.currentTime === 'number' && Number.isFinite(node.currentTime)
+        ? node.currentTime
+        : 0
     deps.syncMediaSession({
       track,
       playing,
@@ -184,41 +230,116 @@ export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Depe
     })
   }
 
+  function resolvePreferredSrc(track: MusicTrack): string {
+    return deps.resolveSrcSync?.(track) ?? track.src
+  }
+
   async function assignSource(audioEl: HTMLAudioElement, track: MusicTrack, reqId: number) {
     const resolved = deps.resolveSrc ? await deps.resolveSrc(track) : track.src
     if (reqId !== generation) return
-    if (audioEl.src !== resolved) {
+    if (!sameAudioSrc(audioEl.src, resolved)) {
       audioEl.src = resolved
       audioEl.load()
     }
-    deps.onTrackActivate?.(track)
+    deps.onTrackActivate?.(track, { playing: false })
+  }
+
+  function buildWebAudioGraph(audioEl: HTMLAudioElement) {
+    if (!deps.context || context || webAudioFailed) return
+    try {
+      const ctx = deps.context()
+      const source = ctx.createMediaElementSource(audioEl)
+      const masterNode = ctx.createGain()
+      const dryNode = ctx.createGain()
+      const wetNode = ctx.createGain()
+      const duckNode = ctx.createGain()
+
+      // Warm cozy study muffle: 850Hz lowpass + 240Hz (+3.5dB) warmth shelf
+      const lowpass = ctx.createBiquadFilter()
+      lowpass.type = 'lowpass'
+      lowpass.frequency.value = 850
+      lowpass.Q.value = 0.85
+
+      const warmth = ctx.createBiquadFilter()
+      warmth.type = 'lowshelf'
+      warmth.frequency.value = 240
+      if (warmth.gain) warmth.gain.value = 3.5
+
+      masterNode.gain.value = state.volume
+      duckNode.gain.value = state.ducked ? 0.18 : 1
+      dryNode.gain.value = state.muffled ? 0 : 1
+      wetNode.gain.value = state.muffled ? 1 : 0
+
+      source.connect(dryNode).connect(masterNode)
+      source.connect(lowpass).connect(warmth).connect(wetNode).connect(masterNode)
+      masterNode.connect(duckNode).connect(ctx.destination)
+
+      context = ctx
+      master = masterNode
+      dry = dryNode
+      wet = wetNode
+      duckGain = duckNode
+
+      ctx.addEventListener('statechange', () => {
+        const s = String(ctx.state)
+        if (s !== 'running' && state.on && !state.loading) {
+          if (isHidden() || s === 'interrupted') {
+            // Preserve user intent across iOS background / phone-call interruptions
+            resumeOnVisible = true
+            void ctx.resume().catch(() => {
+              /* wait for foreground visibility return */
+            })
+            return
+          }
+          void play(false)
+        } else if (s === 'running' && resumeOnVisible && intended) {
+          resumeOnVisible = false
+          mix(true)
+          if (node && node.paused) {
+            void node.play().catch(() => {})
+          }
+        }
+      })
+    } catch {
+      webAudioFailed = true
+    }
   }
 
   function prepare() {
     const track = currentTrack()
+    deps.onConfigureAudioSession?.()
     if (!node) {
       node = deps.audio()
       node.preload = 'auto'
       node.id = 'yulu-study-music'
-      node.src = track.src
+      node.src = resolvePreferredSrc(track)
       node.addEventListener('ended', () => {
         if (intended) next(1)
       })
       node.addEventListener('error', () => {
+        // Ignore transient source-swap errors from stale generations
+        if (!intended && !state.loading) return
         generation++
         intended = false
+        resumeOnVisible = false
         state = { ...state, on: false, loading: false, error: true }
         pushMediaSession(false)
         emit()
       })
       node.addEventListener('pause', () => {
         if (!state.loading && state.on) {
+          if (isHidden() && intended) {
+            resumeOnVisible = true
+          }
           state = { ...state, on: false }
           pushMediaSession(false)
           emit()
         }
       })
       node.addEventListener('play', () => {
+        if (context && context.state !== 'running') {
+          void context.resume().catch(() => {})
+        }
         pushMediaSession(true)
       })
       node.addEventListener('loadedmetadata', () => {
@@ -232,30 +353,7 @@ export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Depe
         }
       })
     }
-    if (deps.context && !context) {
-      const ctx = deps.context()
-      const source = ctx.createMediaElementSource(node)
-      const gain = ctx.createGain()
-      const clean = ctx.createGain()
-      const soft = ctx.createGain()
-      const filter = ctx.createBiquadFilter()
-      filter.type = 'lowpass'
-      filter.frequency.value = 1000
-      filter.Q.value = 0.707
-      gain.gain.value = state.volume * (state.ducked ? 0.18 : 1)
-      clean.gain.value = state.muffled ? 0 : 1
-      soft.gain.value = state.muffled ? 1 : 0
-      source.connect(clean).connect(gain)
-      source.connect(filter).connect(soft).connect(gain)
-      gain.connect(ctx.destination)
-      context = ctx
-      master = gain
-      dry = clean
-      wet = soft
-      ctx.addEventListener('statechange', () => {
-        if (ctx.state !== 'running' && state.on && !state.loading) void play(false)
-      })
-    }
+    buildWebAudioGraph(node)
     node.loop = state.repeat
     mix(true)
     return node
@@ -265,24 +363,27 @@ export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Depe
     const request = ++generation
     intended = nextOn
     if (!nextOn) {
+      resumeOnVisible = false
       state = { ...state, on: false, loading: false }
       node?.pause()
       pushMediaSession(false)
       emit()
       return
     }
+    resumeOnVisible = false
     state = { ...state, loading: true, error: false }
     emit()
     try {
+      const track = currentTrack()
       const audio = prepare()
-      const syncSrc = deps.resolveSrcSync?.(currentTrack())
-      if (syncSrc && audio.src !== syncSrc) {
-        audio.src = syncSrc
+      const preferredSrc = resolvePreferredSrc(track)
+      if (!sameAudioSrc(audio.src, preferredSrc)) {
+        audio.src = preferredSrc
         audio.load()
       }
-      deps.onTrackActivate?.(currentTrack())
+      deps.onTrackActivate?.(track, { playing: true })
 
-      // Invoke play() synchronously in the same user gesture before awaiting anything (iOS Safari requirement).
+      // Invoke resume() + play() synchronously inside the same user gesture (iOS Safari requirement).
       if (context) {
         await Promise.all([context.resume(), audio.play()])
       } else {
@@ -293,15 +394,17 @@ export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Depe
         return
       }
       // Warm cache in background for future offline replays without interrupting active playback
-      if (!syncSrc && deps.resolveSrc) {
-        void deps.resolveSrc(currentTrack())
+      if (!deps.resolveSrcSync?.(track) && deps.resolveSrc) {
+        void deps.resolveSrc(track)
       }
+      mix(true)
       state = { ...state, on: !audio.paused, loading: false }
       pushMediaSession(!audio.paused)
       emit()
     } catch {
       if (request !== generation) return
       intended = false
+      resumeOnVisible = false
       node?.pause()
       state = { ...state, on: false, loading: false, error: true }
       pushMediaSession(false)
@@ -309,22 +412,34 @@ export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Depe
     }
   }
 
-  function choose(id: string) {
+  function choose(id: string, opts?: { autoplay?: boolean }) {
     const track = tracks.find((t) => t.id === id)
-    if (!track || id === state.trackId) return
-    const resume = intended
+    if (!track) return
+    if (id === state.trackId) {
+      if (opts?.autoplay && !state.on && !state.loading) {
+        void play(true)
+      }
+      return
+    }
+    const resume = opts?.autoplay ?? intended
     const reqId = ++generation
     state = { ...state, trackId: id, on: false, loading: false, error: false }
     if (node) {
       node.pause()
-      if (deps.resolveSrc && !resume) {
-        void assignSource(node, track, reqId)
-      } else {
-        node.src = track.src
-        node.load()
+      // Only assign & load here when NOT resuming — play(true) handles single-load cleanly when resuming!
+      if (!resume) {
+        if (deps.resolveSrc) {
+          void assignSource(node, track, reqId)
+        } else {
+          const nextSrc = resolvePreferredSrc(track)
+          if (!sameAudioSrc(node.src, nextSrc)) {
+            node.src = nextSrc
+            node.load()
+          }
+        }
       }
     }
-    deps.onTrackActivate?.(track)
+    deps.onTrackActivate?.(track, { playing: resume })
     save()
     pushMediaSession(false)
     emit()
@@ -339,7 +454,9 @@ export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Depe
   function shuffle() {
     const other = tracks.filter((t) => t.id !== state.trackId)
     if (other.length) {
-      choose(other[Math.min(other.length - 1, Math.floor((deps.random?.() ?? Math.random()) * other.length))].id)
+      choose(
+        other[Math.min(other.length - 1, Math.floor((deps.random?.() ?? Math.random()) * other.length))].id,
+      )
     }
   }
 
@@ -363,13 +480,47 @@ export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Depe
     }
   }
 
+  function handleVisibilityReturn() {
+    checkSleep()
+    if (isHidden()) return
+    if (!intended) return
+    if (context && context.state !== 'running') {
+      void context
+        .resume()
+        .then(() => {
+          resumeOnVisible = false
+          mix(true)
+          if (node && node.paused && intended) {
+            return node.play().then(() => {
+              state = { ...state, on: !node!.paused, error: false }
+              pushMediaSession(!node!.paused)
+              emit()
+            })
+          }
+        })
+        .catch(() => {
+          /* iOS may require a fresh tap after long OS suspension */
+        })
+    } else if (resumeOnVisible && node && node.paused) {
+      resumeOnVisible = false
+      void node
+        .play()
+        .then(() => {
+          state = { ...state, on: !node!.paused, error: false }
+          pushMediaSession(!node!.paused)
+          emit()
+        })
+        .catch(() => {})
+    }
+  }
+
   function duckSource(reason: string, active: boolean) {
     if (active) duckReasons.add(reason)
     else duckReasons.delete(reason)
     const nextDucked = duckReasons.size > 0
     if (nextDucked === state.ducked) return
     state = { ...state, ducked: nextDucked }
-    mix()
+    mix(false)
     emit()
   }
 
@@ -387,16 +538,17 @@ export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Depe
     shuffle,
     sleep,
     checkSleep,
+    handleVisibilityReturn,
     volume(value: number) {
       if (!Number.isFinite(value)) return
       state = { ...state, volume: clamp(value) }
-      mix(true)
+      mix(false)
       save()
       emit()
     },
     muffle(value: boolean) {
       state = { ...state, muffled: value }
-      mix(true)
+      mix(false)
       save()
       emit()
     },
@@ -413,6 +565,7 @@ export function createStudyMusicPlayer(tracks: readonly MusicTrack[], deps: Depe
     dispose() {
       generation++
       intended = false
+      resumeOnVisible = false
       clearTimeout(sleepTimer)
       clearInterval(volumeTimer)
       node?.pause()

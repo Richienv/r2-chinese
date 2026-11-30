@@ -6,12 +6,33 @@ import {
   initStudyMusicCache,
   prioritizeMusicTrackCache,
   resolvePlayableAudioUrl,
+  setActiveMusicTrack,
 } from './studyMusicCache'
 export { STUDY_TRACKS } from './studyTracks'
 
 let player: ReturnType<typeof createStudyMusicPlayer> | undefined
 let persistentRootAudio: HTMLAudioElement | undefined
 let mediaHandlersRegistered = false
+
+function configureAudioSession(): void {
+  if (typeof navigator === 'undefined') return
+  const nav = navigator as Navigator & { audioSession?: { type?: string } }
+  if (nav.audioSession) {
+    try {
+      nav.audioSession.type = 'playback'
+    } catch {
+      /* Older WebKit or restricted iframe may ignore audioSession */
+    }
+  }
+}
+
+function createAudioContext(): AudioContext {
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  if (!AudioCtx) throw new Error('AudioContext unavailable')
+  return new AudioCtx()
+}
 
 function getPersistentRootAudio(): HTMLAudioElement {
   if (persistentRootAudio) return persistentRootAudio
@@ -102,21 +123,34 @@ export function studyMusicPlayer() {
     } catch {
       /* Preference persistence is optional. */
     }
-    // Use pure persistent HTML5 <audio> without trapping through AudioContext
-    // so iOS Safari, Android Chrome, and PWA background/lock-screen playback stay alive.
+    // Hybrid Web Audio + persistent HTML5 <audio> with iOS audioSession="playback":
+    // - Master GainNode & separate Duck GainNode make volume slider & 0.18x speech ducking work 100% on iOS Safari/PWA.
+    // - Warm 850Hz lowpass + 240Hz shelf make Muffled mode real & musical on every device.
+    // - visibilitychange auto-resume recovers cleanly after iOS background/call interruptions.
     player = createStudyMusicPlayer(STUDY_TRACKS, {
       audio: getPersistentRootAudio,
+      context: createAudioContext,
       storage,
+      onConfigureAudioSession: configureAudioSession,
       resolveSrcSync: (track) => getSyncPlayableAudioUrl(track.id),
       resolveSrc: (track) => resolvePlayableAudioUrl(track),
-      onTrackActivate: (track) => prioritizeMusicTrackCache(track.id),
+      onTrackActivate: (track, opts) => {
+        setActiveMusicTrack(track.id)
+        prioritizeMusicTrackCache(track.id, { allowLarge: Boolean(opts?.playing) })
+      },
       syncMediaSession: updateMediaSession,
     })
     const duckSpeech = () => player!.duckSource('speech', getSpeechSnapshot().status === 'playing')
     subscribeSpeech(duckSpeech)
     duckSpeech()
     if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', () => player!.checkSleep())
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          player!.handleVisibilityReturn()
+        } else {
+          player!.checkSleep()
+        }
+      })
     }
     initStudyMusicCache(player.snapshot().trackId)
   }

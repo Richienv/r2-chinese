@@ -3,7 +3,6 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { BottomNav } from './components/BottomNav'
 import { AudioStatus } from './components/AudioStatus'
 import { BeastRevealOverlay, type BeastRevealPayload } from './components/BeastRevealOverlay'
-import { GlobalMusicPill } from './components/StudyMusic'
 import { CLOUD_HYDRATED_EVENT, LOCAL_PROGRESS_EVENT } from './lib/autoSync'
 import { evaluateBeastProgress } from './lib/beastEngine'
 import {
@@ -14,7 +13,13 @@ import {
   type GlobalRevealRequest,
 } from './lib/beastPrefs'
 import { BEAST_STAGES, getBeastStage, type BeastStageId } from './lib/beastStages'
-import { postCoupleEvent } from './lib/coupleSync'
+import {
+  fetchCoupleRoom,
+  postCoupleEvent,
+  sendCoupleMessage,
+  sendCouplePresence,
+  type CoupleRoomSnapshot,
+} from './lib/coupleSync'
 import { readHsk1Progress, subscribeHsk1Progress } from './lib/hsk1'
 import { readHistory } from './lib/history'
 import { stopSpeech } from './lib/speech'
@@ -29,6 +34,11 @@ const DrillFlow = lazy(() =>
 )
 const Home = lazy(() => import('./screens/Home').then((m) => ({ default: m.Home })))
 const Learn = lazy(() => import('./screens/Learn').then((m) => ({ default: m.Learn })))
+import type { CoupleSubTab } from './screens/Couple'
+const Couple = lazy(() => import('./screens/Couple').then((m) => ({ default: m.Couple })))
+const CoupleStreakRescueOverlay = lazy(() =>
+  import('./components/CoupleStreakRescueOverlay').then((m) => ({ default: m.CoupleStreakRescueOverlay })),
+)
 const LessonFlow = lazy(() => import('./screens/Lesson').then((m) => ({ default: m.LessonFlow })))
 const Profile = lazy(() => import('./screens/Profile').then((m) => ({ default: m.Profile })))
 const Progress = lazy(() => import('./screens/Progress').then((m) => ({ default: m.Progress })))
@@ -91,7 +101,7 @@ import { switchCoupleWorkspace, useCoupleProfile } from './lib/coupleProfile'
 import { isQaSandboxMode, readQaSandboxTrackOverride } from './lib/qaSandbox'
 import { enforceRenitaResetEpoch } from './lib/renitaIsolation'
 import { isOnboardingDone, markOnboardingDone } from './lib/onboarding'
-import { dayKey, load, normalize, useStore, StoreProvider, type Persisted, type PathNode } from './store/store'
+import { DAILY_GOAL, dayKey, load, normalize, useStore, StoreProvider, type Persisted, type PathNode } from './store/store'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
 import { AuthScreen } from './auth/AuthScreen'
 import { isAuthEnabled } from './lib/supabase'
@@ -99,7 +109,7 @@ import { fetchProgress } from './lib/sync'
 import { mergeProgress, progressKey } from './lib/progressStorage'
 import { useEdgeSwipeClose, useOverlayLock, useVisualViewportInset } from './lib/phone'
 
-type Tab = 'home' | 'learn' | 'stats' | 'profile'
+type Tab = 'home' | 'learn' | 'couple' | 'stats' | 'profile'
 type Overlay =
   | { kind: 'lesson'; lesson: number; startStep?: number }
   | { kind: 'words'; lesson: number; node?: PathNode }
@@ -121,6 +131,7 @@ type Overlay =
   | { kind: 'hsk1-unit'; unit: number; node?: Hsk1NodeId }
   | { kind: 'hsk1-tones'; track?: 'tones' | 'pinyin' | 'strokes' }
   | { kind: 'hsk1-recall' }
+  | { kind: 'rescue'; rescueId?: string | null; senderName?: string }
   | null
 
 function Shell() {
@@ -128,6 +139,9 @@ function Shell() {
   const { activeId, member, names } = useCoupleProfile()
   // Every launch starts on Home: the day's ring and the next session are the first thing seen.
   const [tab, setTabState] = useState<Tab>('home')
+  const [coupleSubTab, setCoupleSubTab] = useState<CoupleSubTab>('ping')
+  const [autoCoStudy, setAutoCoStudy] = useState(false)
+  const [coupleRoom, setCoupleRoom] = useState<CoupleRoomSnapshot | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [beastPrefs, setBeastPrefs] = useState(readBeastPrefs)
@@ -139,6 +153,113 @@ function Shell() {
   const mainRef = useRef<HTMLElement>(null)
   const navRef = useRef<HTMLElement>(null)
   const open = overlay !== null
+
+  const refreshCoupleRoom = useCallback(async () => {
+    const snap = await fetchCoupleRoom(activeId)
+    setCoupleRoom(snap)
+  }, [activeId])
+
+  useEffect(() => {
+    void refreshCoupleRoom()
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && tab !== 'couple') {
+        void refreshCoupleRoom()
+      }
+    }, 25_000)
+    return () => window.clearInterval(timer)
+  }, [refreshCoupleRoom, tab])
+
+  useEffect(() => {
+    if (tab === 'couple') return
+    const beat = () => {
+      void sendCouplePresence({
+        member: activeId,
+        page: tab,
+        activity: tab === 'home' ? 'Di Beranda' : tab === 'learn' ? 'Melihat Materi' : 'Melihat Progres',
+        visitingPartner: false,
+      })
+    }
+    beat()
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') beat()
+    }, 30_000)
+    return () => window.clearInterval(timer)
+  }, [activeId, tab])
+
+  // Auto-celebration push when finishing a session/unit or hitting Daily Goal (guarded against hydration)
+  const celebrateStateRef = useRef<{
+    memberId: string
+    ready: boolean
+    lessons: number
+    hsk1Units: number
+    goalNotifiedDay: string
+  }>({
+    memberId: activeId,
+    ready: false,
+    lessons: store.today.lessons,
+    hsk1Units: hsk1Progress.unitsDone.length,
+    goalNotifiedDay: store.today.cards >= DAILY_GOAL ? dayKey() : '',
+  })
+
+  useEffect(() => {
+    const resetBaseline = () => {
+      celebrateStateRef.current = {
+        memberId: activeId,
+        ready: true,
+        lessons: store.today.lessons,
+        hsk1Units: readHsk1Progress().unitsDone.length,
+        goalNotifiedDay: store.today.cards >= DAILY_GOAL ? dayKey() : '',
+      }
+    }
+    resetBaseline()
+    window.addEventListener(CLOUD_HYDRATED_EVENT, resetBaseline)
+    return () => window.removeEventListener(CLOUD_HYDRATED_EVENT, resetBaseline)
+  }, [activeId])
+
+  useEffect(() => {
+    const ref = celebrateStateRef.current
+    if (!ref.ready || ref.memberId !== activeId || onboardingOpen) return
+    const todayK = dayKey()
+    if (store.today.lessons > ref.lessons) {
+      ref.lessons = store.today.lessons
+      void sendCoupleMessage({
+        from: activeId,
+        kind: 'session',
+        text: `${names[activeId]} baru selesai 1 sesi belajar hari ini! 🎉`,
+        zh: '太棒了！',
+        pinyin: 'Tài bàng le!',
+        meaning: 'Keren banget!',
+        dedupeKey: `sess-${activeId}-${todayK}-${store.today.lessons}`,
+        cooldownMs: 10 * 60_000,
+      })
+    }
+    if (hsk1Progress.unitsDone.length > ref.hsk1Units) {
+      ref.hsk1Units = hsk1Progress.unitsDone.length
+      void sendCoupleMessage({
+        from: activeId,
+        kind: 'milestone',
+        text: `${names[activeId]} baru menuntaskan Unit HSK 1 ke-${hsk1Progress.unitsDone.length}! 🌸✨`,
+        zh: '恭喜你！',
+        pinyin: 'Gōngxǐ nǐ!',
+        meaning: 'Selamat ya!',
+        dedupeKey: `hsk1unit-${activeId}-${hsk1Progress.unitsDone.length}`,
+        cooldownMs: 10 * 60_000,
+      })
+    }
+    if (store.today.cards >= DAILY_GOAL && ref.goalNotifiedDay !== todayK) {
+      ref.goalNotifiedDay = todayK
+      void sendCoupleMessage({
+        from: activeId,
+        kind: 'milestone',
+        text: `${names[activeId]} baru menuntaskan Target Harian ${DAILY_GOAL}/${DAILY_GOAL} langkah! 🔥`,
+        zh: '今天的目标完成了！',
+        pinyin: 'Jīntiān de mùbiāo wánchéng le!',
+        meaning: 'Target hari ini tuntas!',
+        dedupeKey: `goal-${activeId}-${todayK}`,
+        cooldownMs: 3600_000,
+      })
+    }
+  }, [activeId, names, onboardingOpen, store.today.lessons, store.today.cards, hsk1Progress.unitsDone.length])
 
   useEffect(() => {
     if (!isOnboardingDone(activeId)) {
@@ -218,6 +339,8 @@ function Shell() {
         text: `Naik Lv ${evalRes.level}/24 (${evalRes.beast.stageLabel}): ${evalRes.beast.zhName}!`,
         beastLevel: evalRes.level,
         names,
+        dedupeKey: `evo-${activeId}-lv${evalRes.level}`,
+        cooldownMs: 3600_000,
       })
       setRevealPayload({
         beast: evalRes.beast,
@@ -289,19 +412,54 @@ function Shell() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return
-    const action = new URLSearchParams(window.location.search).get('action')
-    if (action === 'review') {
+    const params = new URLSearchParams(window.location.search)
+    const action = params.get('action')
+    const urlTab = params.get('tab')
+    const sub = params.get('sub')
+    const costudy = params.get('costudy') === '1'
+    const rescueId = params.get('rescueId')
+
+    const cleanUrl = () => {
+      const keep = new URLSearchParams()
+      const prof = params.get('profile')
+      const track = params.get('track')
+      if (prof) keep.set('profile', prof)
+      if (track) keep.set('track', track)
+      const q = keep.toString()
+      window.history.replaceState({}, '', q ? `${window.location.pathname}?${q}` : window.location.pathname)
+    }
+
+    if (action === 'rescue') {
+      setTabState('couple')
+      setCoupleSubTab('coop')
+      setOverlay({ kind: 'rescue', rescueId })
+      cleanUrl()
+    } else if (action === 'review') {
       setOverlay(member.track === 'hsk1' ? { kind: 'hsk1-recall' } : { kind: 'review' })
-      window.history.replaceState({}, '', window.location.pathname)
+      cleanUrl()
     } else if (action === 'exam') {
       setOverlay(member.track === 'hsk1' ? { kind: 'hsk1-tones', track: 'tones' } : { kind: 'jiaocheng-midterm' })
-      window.history.replaceState({}, '', window.location.pathname)
+      cleanUrl()
+    } else if (urlTab === 'couple') {
+      setTabState('couple')
+      if (sub === 'play' || sub === 'coop' || sub === 'ping') setCoupleSubTab(sub)
+      if (costudy) {
+        setCoupleSubTab('play')
+        setAutoCoStudy(true)
+      }
+      cleanUrl()
     }
   }, [member.track])
 
   function setTab(next: Tab) {
     setTabState(next)
     store.setLastTab(next)
+  }
+
+  function openCouple(sub: CoupleSubTab = 'ping', costudy = false) {
+    setCoupleSubTab(sub)
+    setAutoCoStudy(costudy)
+    setTab('couple')
   }
 
   // A tab switch should always land at the top of the new screen.
@@ -405,6 +563,21 @@ function Shell() {
               onHsk1Recall={() => setOverlay({ kind: 'hsk1-recall' })}
               onProgress={() => setTab('stats')}
               onOpenOnboarding={() => setOnboardingOpen(true)}
+              onOpenCouple={(sub, cs) => openCouple(sub ?? 'ping', Boolean(cs))}
+              onStartRescue={(rescueId, senderName) => setOverlay({ kind: 'rescue', rescueId, senderName })}
+              coupleRoom={coupleRoom}
+            />
+          )}
+          {tab === 'couple' && (
+            <Couple
+              initialSubTab={coupleSubTab}
+              autoOpenCoStudy={autoCoStudy}
+              onStartStudy={() => {
+                setAutoCoStudy(false)
+                setOverlay(member.track === 'hsk1' ? { kind: 'hsk1-recall' } : { kind: 'review' })
+              }}
+              onStartRescue={(rescueId, senderName) => setOverlay({ kind: 'rescue', rescueId, senderName })}
+              onRoomUpdated={(snap) => setCoupleRoom(snap)}
             />
           )}
           {tab === 'learn' && (
@@ -432,6 +605,7 @@ function Shell() {
               onLearn={() => setTab('learn')}
               onReview={(words, title) => setOverlay({ kind: 'review', words, title })}
               onHsk1Recall={() => setOverlay({ kind: 'hsk1-recall' })}
+              onOpenCouple={() => openCouple('ping')}
             />
           )}
           {tab === 'profile' && <Profile onOpenOnboarding={() => setOnboardingOpen(true)} />}
@@ -443,6 +617,8 @@ function Shell() {
         tab={tab}
         onTabChange={setTab}
         syncStatus={store.syncStatus}
+        coupleUnread={coupleRoom?.unreadCount ?? 0}
+        partnerOnline={Boolean(coupleRoom?.presence.partnerOnline)}
         onSyncNow={() => {
           void store.syncNow()
         }}
@@ -545,6 +721,16 @@ function Shell() {
           />
         )}
         {overlay?.kind === 'hsk1-recall' && <Hsk1RecallOverlay onClose={closeOverlay} />}
+        {overlay?.kind === 'rescue' && (
+          <CoupleStreakRescueOverlay
+            rescueId={overlay.rescueId}
+            senderName={overlay.senderName}
+            onDone={() => {
+              void refreshCoupleRoom()
+            }}
+            onClose={closeOverlay}
+          />
+        )}
       </Suspense>
       <OnboardingModal
         open={onboardingOpen && !open}
@@ -553,7 +739,6 @@ function Shell() {
           setOnboardingOpen(false)
         }}
       />
-      <GlobalMusicPill hidden={revealPayload !== null} />
       <BeastRevealOverlay
         payload={revealPayload}
         muted={beastPrefs.revealMuted}

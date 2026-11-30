@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { createStudyMusicPlayer, MUSIC_KEY } from '../src/lib/studyMusicEngine.ts'
+import { buildSmartDownloadOrder, evictOldestBlobUrl } from '../src/lib/studyMusicCache.ts'
 import { STUDY_TRACKS } from '../src/lib/studyTracks.ts'
 import { narrowChoices, quizAssisted } from '../src/lib/choiceSupport.ts'
 
@@ -9,10 +10,13 @@ function fixture(saved = {}, fail = false) {
   const writes = new Map([[MUSIC_KEY, JSON.stringify(saved)], ['old-progress', '{"cards":42}']])
   const events = new Map(); const pending = []; const gains = []; const filters = []
   let calls = 0
-  const audio = { paused: true, loop: false, src: '', preload: '', id: '',
+  let loadCalls = 0
+  let sessionConfigs = 0
+  const audio = { paused: true, loop: false, src: '', preload: '', id: '', volume: 1,
     addEventListener(name, fn) { events.set(name, fn) },
     play() { return new Promise((resolve, reject) => pending.push({ resolve: () => { this.paused = false; resolve() }, reject })) },
-    pause() { this.paused = true; events.get('pause')?.() }, load() {},
+    pause() { this.paused = true; events.get('pause')?.() },
+    load() { loadCalls++ },
   }
   function param() { return { value: 0, cancelScheduledValues() {}, setTargetAtTime(value) { this.value = value } } }
   function node() { return { connect(to) { return to } } }
@@ -20,11 +24,17 @@ function fixture(saved = {}, fail = false) {
     addEventListener(name, fn) { events.set('context:' + name, fn) },
     createMediaElementSource() { return node() },
     createGain() { const gain = { ...node(), gain: param() }; gains.push(gain); return gain },
-    createBiquadFilter() { const filter = { ...node(), frequency: param(), Q: param() }; filters.push(filter); return filter },
+    createBiquadFilter() { const filter = { ...node(), frequency: param(), Q: param(), gain: param() }; filters.push(filter); return filter },
     resume() { return fail ? Promise.reject(new Error('blocked')) : Promise.resolve() }, close() {},
   }
-  const player = createStudyMusicPlayer(STUDY_TRACKS, { audio: () => { calls++; return audio }, context: () => context, storage: { getItem: key => writes.get(key), setItem: (key, value) => writes.set(key, value) }, random: () => 0 })
-  return { player, audio, context, pending, gains, filters, writes, events, calls: () => calls }
+  const player = createStudyMusicPlayer(STUDY_TRACKS, {
+    audio: () => { calls++; return audio },
+    context: () => context,
+    storage: { getItem: key => writes.get(key), setItem: (key, value) => writes.set(key, value) },
+    onConfigureAudioSession: () => { sessionConfigs++ },
+    random: () => 0,
+  })
+  return { player, audio, context, pending, gains, filters, writes, events, calls: () => calls, loadCalls: () => loadCalls, sessionConfigs: () => sessionConfigs }
 }
 
 test('old music preference migrates without autoplay or a learning-storage write', () => {
@@ -37,15 +47,70 @@ test('old music preference migrates without autoplay or a learning-storage write
   assert.equal(restored.trackId, 'daylight'); assert.equal(restored.muffled, true); assert.equal(restored.on, false)
 })
 
-test('muffling is music-only lowpass, natural is a dry bypass; speech uses gain ducking', async () => {
+test('hybrid Web Audio uses warm 850Hz lowpass + 240Hz shelf for Muffled and separate Master + Duck GainNodes (iOS-safe)', async () => {
   const f = fixture(); const started = f.player.play(true); f.pending.shift().resolve(); await started
-  assert.equal(f.filters[0].type, 'lowpass'); assert.equal(f.filters[0].frequency.value, 1000)
+  // Filters: [0] lowpass 850Hz Q=0.85, [1] lowshelf 240Hz +3.5dB
+  assert.equal(f.filters[0].type, 'lowpass')
+  assert.equal(f.filters[0].frequency.value, 850)
+  assert.equal(f.filters[1].type, 'lowshelf')
+  assert.equal(f.filters[1].frequency.value, 240)
+  assert.equal(f.filters[1].gain.value, 3.5)
+  // Gains: [0] master, [1] dry, [2] wet, [3] duck
   assert.equal(f.gains[1].gain.value, 1); assert.equal(f.gains[2].gain.value, 0)
+  assert.equal(f.audio.volume, 1, 'native element volume stays at 1 while GainNode controls output')
+  assert.ok(f.sessionConfigs() >= 1, 'configures iOS audioSession playback')
+
   f.player.muffle(true); assert.equal(f.gains[1].gain.value, 0); assert.equal(f.gains[2].gain.value, 1)
-  f.player.duck(true); assert.equal(f.gains[0].gain.value, .35 * .18)
-  f.player.volume(.5); assert.equal(f.gains[0].gain.value, .5 * .18)
-  f.player.duck(false); assert.equal(f.gains[0].gain.value, .5)
+  f.player.duck(true)
+  assert.equal(f.gains[0].gain.value, .35)
+  assert.equal(f.gains[3].gain.value, .18)
+  f.player.volume(.5)
+  assert.equal(f.gains[0].gain.value, .5)
+  assert.equal(f.gains[3].gain.value, .18)
+  f.player.duck(false)
+  assert.equal(f.gains[0].gain.value, .5)
+  assert.equal(f.gains[3].gain.value, 1)
   f.player.muffle(false); assert.equal(f.gains[1].gain.value, 1); assert.equal(f.gains[2].gain.value, 0)
+  assert.equal(f.loadCalls(), 0, 'never triggers redundant audio.load()')
+  f.player.dispose()
+})
+
+test('smart music cache protects active blob URL from eviction and skips 40MB mixes during default background prefetch', () => {
+  const revoked = []
+  const map = new Map([
+    ['active-track', 'blob:active'],
+    ['old-track', 'blob:old'],
+    ['third-track', 'blob:third'],
+    ['fourth-track', 'blob:fourth'],
+  ])
+  const evicted = evictOldestBlobUrl(map, ['active-track'], 4, (u) => revoked.push(u))
+  assert.equal(evicted, 'old-track')
+  assert.equal(map.has('active-track'), true, 'active track blob URL must NEVER be revoked')
+  assert.deepEqual(revoked, ['blob:old'])
+
+  const defaultQueue = buildSmartDownloadOrder({ includeAllLarge: false })
+  assert.ok(defaultQueue.length > 0)
+  assert.ok(defaultQueue.every((t) => t.category === 'track'), 'default queue skips 40MB mixes')
+
+  const fullQueue = buildSmartDownloadOrder({ includeAllLarge: true })
+  assert.equal(fullQueue.length, STUDY_TRACKS.length, 'explicit download-all includes all 14 tracks')
+})
+
+test('choose({ autoplay: true }) starts playback with zero redundant load() and visibility return recovers suspended context', async () => {
+  const f = fixture()
+  f.player.choose('daylight', { autoplay: true })
+  assert.equal(f.pending.length, 1)
+  f.pending.shift().resolve()
+  await new Promise((r) => setImmediate(r))
+  assert.equal(f.player.snapshot().on, true)
+  assert.equal(f.player.snapshot().trackId, 'daylight')
+  assert.equal(f.loadCalls(), 0)
+
+  // Simulate iOS Safari suspending context on background, then returning foreground
+  f.context.state = 'suspended'
+  f.player.handleVisibilityReturn()
+  await new Promise((r) => setImmediate(r))
+  assert.equal(f.player.snapshot().on, true)
   f.player.dispose()
 })
 

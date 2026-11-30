@@ -7,6 +7,7 @@ import { CoupleComparePanel } from '../components/CoupleComparePanel'
 import { CardsIcon, ChevronDown, SparklesIcon, TrendingUpIcon, UsersIcon } from '../components/Icons'
 import { MasteryTracker } from '../components/MasteryTracker'
 import { MemberBadge } from '../components/MemberBadge'
+import { StudyMusic } from '../components/StudyMusic'
 import { SealedBeastSilhouette } from '../components/SealedBeastSilhouette'
 import {
   describeBeastUnlockState,
@@ -298,10 +299,12 @@ export function Progress({
   onReview,
   onLearn,
   onHsk1Recall,
+  onOpenCouple,
 }: {
   onReview: (words?: string[], title?: string) => void
   onLearn: () => void
   onHsk1Recall?: () => void
+  onOpenCouple?: () => void
 }) {
   const s = useStore()
   const { activeId, member } = useCoupleProfile()
@@ -435,7 +438,10 @@ export function Progress({
         <div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
             <div className="progress-eyebrow">{t('YOUR LEARNING, OVER TIME')}</div>
-            <MemberBadge compact />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <StudyMusic compact />
+              <MemberBadge compact />
+            </div>
           </div>
           <h1 className="h2">{t('Progress')}</h1>
           <div className="sub">
@@ -684,7 +690,7 @@ export function Progress({
           <span className="progress-fold-meta">Buka & beri semangat ▾</span>
         </summary>
         <div className="progress-fold-body">
-          <CoupleComparePanel />
+          <CoupleComparePanel onOpenFullRoom={onOpenCouple} />
         </div>
       </details>
 

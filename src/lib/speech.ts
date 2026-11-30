@@ -169,6 +169,10 @@ function load(text: string, voice: string, rate: number, timings = false): Promi
   }
   return pending
 }
+export function effectiveSynthRate(rate: number): number {
+  return rate < -25 ? -8 : rate
+}
+
 export function prefetch(text: string, opts?: SpeakOpts) {
   const trimmed = text.trim()
   if (!enabled || !trimmed) return
@@ -178,7 +182,8 @@ export function prefetch(text: string, opts?: SpeakOpts) {
   }
   const recorded = clipFor(trimmed)
   if (recorded) return warm(recorded.url)
-  void load(trimmed, opts?.voice ?? defaultVoice, opts?.rate ?? DEFAULT_RATE, opts?.trackWords).catch(
+  const rawRate = opts?.rate ?? DEFAULT_RATE
+  void load(trimmed, opts?.voice ?? defaultVoice, effectiveSynthRate(rawRate), opts?.trackWords).catch(
     () => {},
   )
 }
@@ -238,7 +243,7 @@ async function playNeural(
   // For genuine slow pelan (< -25), fetch clear native-contour audio (-8) and slow it via preservesPitch
   // so Mandarin tone pitch contours stay natural and undistorted while stretching duration to 0.58x.
   const playbackSpeed = playbackSpeedForRate(rate)
-  const synthRate = rate < -25 ? -8 : rate
+  const synthRate = effectiveSynthRate(rate)
   const clip = await cancellable(load(text, voice, synthRate, tracked), mine)
   if (!clip || mine !== seq) return false
   const a = element()
@@ -247,6 +252,7 @@ async function playNeural(
   a.defaultPlaybackRate = playbackSpeed
   a.playbackRate = playbackSpeed
   a.preservesPitch = true
+  ;(a as HTMLAudioElement & { webkitPreservesPitch?: boolean }).webkitPreservesPitch = true
   return new Promise<boolean>((resolve, reject) => {
     let frame = 0
     let finished = false
@@ -286,8 +292,10 @@ async function playNeural(
       .play()
       .then(() => {
         if (finished || mine !== seq) return
+        a.defaultPlaybackRate = playbackSpeed
         a.playbackRate = playbackSpeed
         a.preservesPitch = true
+        ;(a as HTMLAudioElement & { webkitPreservesPitch?: boolean }).webkitPreservesPitch = true
         publish({ ...base, status: 'playing', timing: clip.words.length ? 'words' : 'line' })
         follow()
       })
@@ -333,6 +341,9 @@ function playRecorded(book:BookClip,rate:number,mine:number,base:SpeechSnapshot)
       started=true
       void a.play().then(()=>{
         if(finished||mine!==seq)return
+        // Re-apply slow playbackRate + preservesPitch AFTER play() resolves (iOS Safari resets rate on load/seek)
+        a.defaultPlaybackRate=speed;a.playbackRate=speed;a.preservesPitch=true
+        ;(a as HTMLAudioElement & { webkitPreservesPitch?: boolean }).webkitPreservesPitch=true
         clearTimeout(timer)
         publish({...base,status:'playing',timing:book.words.length?'words':'line'})
         timer=setTimeout(()=>{const complete=a.currentTime>=book.end-.12;finish(complete,complete?undefined:new Error('recording stalled'))},((book.end-book.start)/speed)*1000+600)

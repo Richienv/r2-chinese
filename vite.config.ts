@@ -9,7 +9,14 @@ function localApi(mode: string): Plugin {
       server.middlewares.use(async (req, res, next) => {
         const url = req.url ?? ''
         const path = url.split('?')[0]
-        if (path !== '/api/tts' && path !== '/api/assess' && path !== '/api/dictionary') return next()
+        if (
+          path !== '/api/tts' &&
+          path !== '/api/assess' &&
+          path !== '/api/dictionary' &&
+          path !== '/api/cloud-sync' &&
+          path !== '/api/couple' &&
+          path !== '/api/push'
+        ) return next()
         try {
           const mod = (await server.ssrLoadModule(`${path}.ts`)) as {
             default: (req: unknown, res: unknown) => Promise<void>

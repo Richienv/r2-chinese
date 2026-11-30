@@ -1,4 +1,3 @@
-import { StudyMusic } from '../components/StudyMusic'
 import { InstallCard } from '../components/InstallCard'
 import { lazy, Suspense } from 'react'
 import { MemoryHorizon } from '../components/MemoryHorizon'
@@ -21,12 +20,15 @@ const JiayinPath = lazy(() => import('./Jiayin').then((m) => ({ default: m.Jiayi
 import { useEffect, useState } from 'react'
 import { BeastStageCard } from '../components/BeastStageCard'
 import { CoupleHub } from '../components/CoupleHub'
+import { StudyMusic } from '../components/StudyMusic'
 import { useCoupleProfile } from '../lib/coupleProfile'
+import type { CoupleRoomSnapshot } from '../lib/coupleSync'
 import { nextPlayableHsk1Unit, readHsk1Progress, subscribeHsk1Progress } from '../lib/hsk1'
 import type { Hsk1NodeId } from '../lib/hsk1Srs'
 import { LessonPath } from './Learn'
 import { useStore, type PathNode } from '../store/store'
 import '../styles/home-alive.css'
+import '../styles/couple-sanctuary.css'
 import '../styles/jiaocheng-midterm.css'
 
 const Hsk1HomePath = lazy(() => import('./Hsk1').then((m) => ({ default: m.Hsk1HomePath })))
@@ -50,6 +52,9 @@ export function Home({
   onHsk1Recall,
   onProgress,
   onOpenOnboarding,
+  onOpenCouple,
+  onStartRescue,
+  coupleRoom,
 }: {
   onSession: (lesson: number, node: PathNode) => void
   onLesson: (lesson: number) => void
@@ -69,13 +74,21 @@ export function Home({
   onHsk1Recall?: () => void
   onProgress?: () => void
   onOpenOnboarding?: () => void
+  onOpenCouple?: (sub?: 'ping' | 'play' | 'coop', costudy?: boolean) => void
+  onStartRescue?: (rescueId?: string | null, senderName?: string) => void
+  coupleRoom?: CoupleRoomSnapshot | null
 }) {
   const s = useStore()
   const { course, entered } = useCourse()
-  const { member } = useCoupleProfile()
+  const { activeId, member, partner } = useCoupleProfile()
   const [hsk1Progress, setHsk1Progress] = useState(readHsk1Progress)
   const [coupleSheetOpen, setCoupleSheetOpen] = useState(false)
   useEffect(() => subscribeHsk1Progress(setHsk1Progress), [])
+
+  const pendingRescue = coupleRoom?.rescues.find((r) => r.targetId === activeId && r.status === 'pending') ?? null
+  const liveCoStudy = coupleRoom?.costudy && !coupleRoom.costudy.completedAt ? coupleRoom.costudy : null
+  const latestUnread = coupleRoom?.messages.find((m) => m.from !== activeId && !m.readAt) ?? null
+  const partnerPeeking = Boolean(coupleRoom?.presence.partnerPeeking)
   const skipOpts = { skippedLessons: s.skippedLessons, unlockedLesson: s.unlockedLesson }
   const next = nextPlayable(s.isNodeDone, skipOpts)
   const lesson = lessons.find((l) => l.lesson === next.lesson) ?? lessons[0]
@@ -107,6 +120,7 @@ export function Home({
       <div className="home-topbar">
         <CourseBack />
         <div className="home-topbar-actions">
+          <StudyMusic compact />
           {onOpenOnboarding && (
             <button type="button" className="home-guide-btn" onClick={onOpenOnboarding}>
               <HelpCircleIcon size={15} />
@@ -117,7 +131,43 @@ export function Home({
       </div>
       <TodayHud onOpen={onProgress} />
       <div className="home-col-primary">
-      <CoupleHub openSheetExternal={coupleSheetOpen} onCloseExternal={() => setCoupleSheetOpen(false)} />
+      <CoupleHub
+        openSheetExternal={coupleSheetOpen}
+        onCloseExternal={() => setCoupleSheetOpen(false)}
+        onOpenCouple={onOpenCouple ? () => onOpenCouple('ping') : undefined}
+        unreadOverride={coupleRoom?.unreadCount}
+        partnerOnline={Boolean(coupleRoom?.presence.partnerOnline)}
+      />
+      {(pendingRescue || liveCoStudy || partnerPeeking || latestUnread) && (
+        <div className="home-partner-banner" role="status">
+          <strong>
+            {pendingRescue
+              ? `🛡️ Rescue 3 Kartu · ${partner.name}`
+              : liveCoStudy
+                ? `🎧 ${partner.name} lagi Belajar Bareng`
+                : partnerPeeking
+                  ? `👀 ${partner.name} lagi ngintip`
+                  : `🔔 ${partner.name}: ${latestUnread?.zh || latestUnread?.text || 'Pesan baru'}`}
+          </strong>
+          <button
+            type="button"
+            className="home-partner-banner-cta"
+            onClick={() => {
+              if (pendingRescue && onStartRescue) {
+                onStartRescue(pendingRescue.id, partner.name)
+              } else if (liveCoStudy && onOpenCouple) {
+                onOpenCouple('play', true)
+              } else if (onOpenCouple) {
+                onOpenCouple('ping')
+              } else {
+                setCoupleSheetOpen(true)
+              }
+            }}
+          >
+            {pendingRescue ? 'Mulai 60d' : liveCoStudy ? 'Gabung' : 'Buka'}
+          </button>
+        </div>
+      )}
       <BeastStageCard
         track={member.track}
         hsk1Progress={hsk1Progress}
@@ -209,7 +259,14 @@ export function Home({
             <span>8 Goresan</span>
           </button>
         )}
-        <button type="button" className="home-quiet-pill" onClick={() => setCoupleSheetOpen(true)}>
+        <button
+          type="button"
+          className="home-quiet-pill"
+          onClick={() => {
+            if (onOpenCouple) onOpenCouple('ping')
+            else setCoupleSheetOpen(true)
+          }}
+        >
           <UsersIcon size={15} />
           <span>Ruang Berdua</span>
         </button>
@@ -250,7 +307,6 @@ export function Home({
       </div>
       <div className="home-col-side">
       {hsk4Surface && <MemoryHorizon onReview={onReview} onPlacement={onPlacement} />}
-      <StudyMusic />
       {hsk4Surface && (
         <div className="home-shortcuts">
           <button type="button" className="home-dock-button" data-home-trail onClick={onTrail}>

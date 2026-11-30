@@ -1,6 +1,6 @@
-import { StudyMusic } from '../components/StudyMusic'
 import { InstallCard } from '../components/InstallCard'
 import { MemberBadge } from '../components/MemberBadge'
+import { StudyMusic } from '../components/StudyMusic'
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { lockCoupleGate } from '../lib/coupleAuth'
@@ -98,13 +98,15 @@ export function Profile({ onOpenOnboarding }: { onOpenOnboarding?: () => void } 
       <header className="profile-header">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div className="profile-eyebrow">{t('YOUR LEARNING SPACE')}</div>
-          <MemberBadge compact />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <StudyMusic compact />
+            <MemberBadge compact />
+          </div>
         </div>
         <h1 className="h2">{t('Profile')}</h1>
         <p className="sub">{t('Set up the way you like to learn.')}</p>
       </header>
 
-      <StudyMusic />
       <section className="profile-settings card" aria-label="Profil Berdua & Kurikulum">
         <div className="profile-section-heading">
           <div>

@@ -1,5 +1,5 @@
 import { forwardRef, useLayoutEffect, useRef } from 'react'
-import { BarsIcon, BookIcon, HomeIcon, UserIcon } from './Icons'
+import { BarsIcon, BookIcon, HeartIcon, HomeIcon, UserIcon } from './Icons'
 import { t } from '../lib/i18n'
 import {
   advanceDockSpring,
@@ -10,11 +10,12 @@ import {
 } from '../lib/navigationMotion'
 import '../styles/bottom-navigation.css'
 
-export type NavigationTab = 'home' | 'learn' | 'stats' | 'profile'
+export type NavigationTab = 'home' | 'learn' | 'couple' | 'stats' | 'profile'
 
 const DESTINATIONS = [
   { key: 'home', label: t('Home'), Icon: HomeIcon },
   { key: 'learn', label: t('Materials'), Icon: BookIcon },
+  { key: 'couple', label: 'Berdua', Icon: HeartIcon },
   { key: 'stats', label: t('Progress'), Icon: BarsIcon },
   { key: 'profile', label: t('Profile'), Icon: UserIcon },
 ] as const
@@ -27,8 +28,13 @@ export const BottomNav = forwardRef<
     onTabChange: (tab: NavigationTab) => void
     syncStatus?: string
     onSyncNow?: () => void
+    coupleUnread?: number
+    partnerOnline?: boolean
   }
->(function BottomNav({ tab, onTabChange, syncStatus = 'saved', onSyncNow }, navRef) {
+>(function BottomNav(
+  { tab, onTabChange, syncStatus = 'saved', onSyncNow, coupleUnread = 0, partnerOnline = false },
+  navRef,
+) {
   const dock = useRef<HTMLDivElement>(null)
   const indicator = useRef<HTMLSpanElement>(null)
   const buttons = useRef<Partial<Record<NavigationTab, HTMLButtonElement>>>({})
@@ -177,7 +183,11 @@ export const BottomNav = forwardRef<
               onClick={() => select(key)}
             >
               <span className="bottom-nav-icon" aria-hidden="true">
-                <Icon size={21} />
+                {key === 'couple' ? <HeartIcon size={21} filled={tab === 'couple'} /> : <Icon size={21} />}
+                {key === 'couple' && partnerOnline && <i className="bottom-nav-online-dot" />}
+                {key === 'couple' && coupleUnread > 0 && (
+                  <b className="bottom-nav-badge">{coupleUnread > 9 ? '9+' : coupleUnread}</b>
+                )}
               </span>
               <span className="bottom-nav-label">{label}</span>
             </button>

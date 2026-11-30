@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { getSpeechSnapshot, playbackSpeedForRate, speak, speakLines, stopSpeech, subscribeSpeech } from '../src/lib/speech.ts'
+import { effectiveSynthRate, getSpeechSnapshot, playbackSpeedForRate, prefetch, speak, speakLines, stopSpeech, subscribeSpeech } from '../src/lib/speech.ts'
 import { SLOW_RATE, WORD_RATE } from '../src/lib/voices.ts'
 
 const sharedPlayedElements = []
@@ -86,6 +86,8 @@ test('browser voice cancellation cannot hang a playlist when speech onend is omi
 test('pelan slow speed plays at genuine 0.58x with preservesPitch while normal stays 1x', async () => {
   assert.equal(playbackSpeedForRate(WORD_RATE), 1)
   assert.equal(playbackSpeedForRate(SLOW_RATE), 0.58)
+  assert.equal(effectiveSynthRate(SLOW_RATE), -8)
+  assert.equal(effectiveSynthRate(WORD_RATE), WORD_RATE)
   const env = audioEnvironment()
   try {
     assert.equal(await speak('水', { rate: WORD_RATE }), true)
@@ -93,5 +95,21 @@ test('pelan slow speed plays at genuine 0.58x with preservesPitch while normal s
     assert.equal(env.playedElements[0]?.playbackRate, 1)
     assert.equal(env.playedElements[1]?.playbackRate, 0.58)
     assert.equal(env.playedElements[1]?.preservesPitch, true)
+  } finally { env.restore() }
+})
+
+test('prefetch() and playNeural() share effectiveSynthRate cache key so slow mode never double-fetches TTS', async () => {
+  const env = audioEnvironment()
+  let fetchCalls = 0
+  try {
+    globalThis.fetch = async () => {
+      fetchCalls++
+      return new Response(JSON.stringify({ audio: 'AA==', words: [] }))
+    }
+    prefetch('预加载慢速测试', { rate: SLOW_RATE })
+    await new Promise((r) => setTimeout(r, 10))
+    assert.equal(fetchCalls, 1)
+    assert.equal(await speak('预加载慢速测试', { rate: SLOW_RATE }), true)
+    assert.equal(fetchCalls, 1, 'speak() must reuse prefetched slow-mode TTS audio')
   } finally { env.restore() }
 })

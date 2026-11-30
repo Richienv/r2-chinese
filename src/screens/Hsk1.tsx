@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { StudyMusic } from '../components/StudyMusic'
 import {
   ALL_HSK1_WORDS,
   HSK1_PINYIN_DRILLS,
@@ -686,6 +687,7 @@ export function Hsk1ToneLabOverlay({
           ✕
         </button>
         <Hsk1SoundToggle soundOn={s.prefs.soundOn} onToggle={() => s.setPref('soundOn', !s.prefs.soundOn)} />
+        <StudyMusic compact />
         <div className="hsk1-top-progress" aria-label={`Progres ${progressPct}%`}>
           <i style={{ width: `${progressPct}%` }} />
         </div>
@@ -1526,6 +1528,7 @@ export function Hsk1SessionOverlay({
           ✕
         </button>
         <Hsk1SoundToggle soundOn={s.prefs.soundOn} onToggle={() => s.setPref('soundOn', !s.prefs.soundOn)} />
+        <StudyMusic compact />
         <div className="hsk1-top-progress" aria-label={`Progres ${progressPct}%`}>
           <i style={{ width: `${progressPct}%` }} />
         </div>
@@ -2416,6 +2419,7 @@ export function Hsk1RecallOverlay({ onClose }: { onClose: () => void }) {
           ✕
         </button>
         <Hsk1SoundToggle soundOn={s.prefs.soundOn} onToggle={() => s.setPref('soundOn', !s.prefs.soundOn)} />
+        <StudyMusic compact />
         <div className="hsk1-top-progress">
           <i style={{ width: `${pct}%` }} />
         </div>

@@ -1,9 +1,10 @@
-import { STUDY_TRACKS, type StudyTrack } from './studyTracks'
+import { STUDY_TRACKS, type StudyTrack } from './studyTracks.ts'
 
 export const MUSIC_CACHE_NAME = 'study-music-offline-v1'
 export const MUSIC_INDEX_VERSION = 1
 const MUSIC_IDB_NAME = 'study-music-idb-v1'
 const MUSIC_IDB_STORE = 'tracks'
+const MAX_WARM_BLOB_URLS = 4
 
 export interface IndexedMusicTrack extends StudyTrack {
   version: number
@@ -14,7 +15,10 @@ export interface MusicCacheSnapshot {
   tracks: IndexedMusicTrack[]
   cachedCount: number
   totalCount: number
+  shortCachedCount: number
+  shortTotalCount: number
   downloadingId: string | null
+  downloadingAll: boolean
   persisted: boolean
   ready: boolean
 }
@@ -23,11 +27,14 @@ const cachedIds = new Set<string>()
 const blobUrls = new Map<string, string>()
 const listeners = new Set<() => void>()
 
+let activeTrackId: string | null = null
 let downloadingId: string | null = null
+let downloadingAll = false
+let includeLargeMixes = false
 let persisted = false
 let ready = false
 let prefetchStarted = false
-let priorityOverrideId: string | null = null
+let priorityOverride: { id: string; allowLarge: boolean } | null = null
 let queueRunning = false
 
 function emit() {
@@ -35,6 +42,8 @@ function emit() {
 }
 
 function makeSnapshot(): MusicCacheSnapshot {
+  const shortTracks = STUDY_TRACKS.filter((t) => t.category === 'track')
+  const shortCachedCount = shortTracks.filter((t) => cachedIds.has(t.id)).length
   return {
     tracks: STUDY_TRACKS.map((t) => ({
       ...t,
@@ -43,7 +52,10 @@ function makeSnapshot(): MusicCacheSnapshot {
     })),
     cachedCount: cachedIds.size,
     totalCount: STUDY_TRACKS.length,
+    shortCachedCount,
+    shortTotalCount: shortTracks.length,
     downloadingId,
+    downloadingAll,
     persisted,
     ready,
   }
@@ -58,6 +70,40 @@ export function subscribeMusicCache(fn: () => void): () => void {
   return () => {
     listeners.delete(fn)
   }
+}
+
+/** Pin the currently active track ID so its active blob: URL is NEVER revoked during eviction. */
+export function setActiveMusicTrack(trackId: string | null): void {
+  activeTrackId = trackId
+}
+
+export function getActiveMusicTrack(): string | null {
+  return activeTrackId
+}
+
+/** Pure eviction helper (exported for unit tests): never evicts activeTrackId or keepId. */
+export function evictOldestBlobUrl(
+  map: Map<string, string>,
+  keepIds: readonly (string | null | undefined)[],
+  maxSize = MAX_WARM_BLOB_URLS,
+  revokeFn?: (url: string) => void,
+): string | null {
+  if (map.size < maxSize) return null
+  const protectedSet = new Set(keepIds.filter((id): id is string => Boolean(id)))
+  for (const key of map.keys()) {
+    if (protectedSet.has(key)) continue
+    const oldUrl = map.get(key)
+    map.delete(key)
+    if (oldUrl && revokeFn) {
+      try {
+        revokeFn(oldUrl)
+      } catch {
+        /* ignore */
+      }
+    }
+    return key
+  }
+  return null
 }
 
 function versionedUrl(src: string): string {
@@ -156,9 +202,10 @@ export async function hydrateMusicCacheIndex(): Promise<MusicCacheSnapshot> {
     }
     if (hit) cachedIds.add(track.id)
   }
-  // Pre-warm blob URL for the priority/active track so first tap calls audio.play() synchronously on iOS Safari.
-  if (priorityOverrideId && cachedIds.has(priorityOverrideId)) {
-    const t = STUDY_TRACKS.find((x) => x.id === priorityOverrideId)
+  // Pre-warm blob URL ONLY for the active track if already cached so first tap plays synchronously.
+  const targetId = activeTrackId ?? priorityOverride?.id ?? null
+  if (targetId && cachedIds.has(targetId)) {
+    const t = STUDY_TRACKS.find((x) => x.id === targetId)
     if (t) void resolvePlayableAudioUrl(t)
   }
   ready = true
@@ -205,24 +252,19 @@ export async function resolvePlayableAudioUrl(track: Pick<StudyTrack, 'id' | 'sr
 
   const blob = await getCachedAudioBlob(track)
   if (blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-    // Keep at most 3 recent object URLs warm and revoke older ones to keep mobile RAM crisp.
-    if (blobUrls.size >= 3) {
-      const oldestKey = blobUrls.keys().next().value
-      if (oldestKey && oldestKey !== track.id) {
-        const oldUrl = blobUrls.get(oldestKey)
-        if (oldUrl) {
-          try { URL.revokeObjectURL(oldUrl) } catch { /* ignore */ }
-        }
-        blobUrls.delete(oldestKey)
-      }
-    }
+    evictOldestBlobUrl(
+      blobUrls,
+      [activeTrackId, track.id],
+      MAX_WARM_BLOB_URLS,
+      (oldUrl) => URL.revokeObjectURL(oldUrl),
+    )
     const objUrl = URL.createObjectURL(blob)
     blobUrls.set(track.id, objUrl)
     return objUrl
   }
 
-  // Trigger non-blocking priority download for future offline replays
-  prioritizeMusicTrackCache(track.id)
+  // Trigger non-blocking on-demand cache for the requested track (including played long mixes)
+  prioritizeMusicTrackCache(track.id, { allowLarge: true })
   return track.src
 }
 
@@ -267,8 +309,9 @@ async function fetchAndStoreTrack(track: StudyTrack): Promise<boolean> {
 
     if (stored) {
       cachedIds.add(track.id)
-      // Pre-warm ObjectURL for first/priority track so synchronous tap playback starts from cache
-      if (!blobUrls.has(track.id)) {
+      // IMPORTANT: NEVER eagerly allocate/evict blob URLs for background tracks;
+      // only warm an ObjectURL if this track is the active track!
+      if (track.id === activeTrackId && !blobUrls.has(track.id)) {
         void resolvePlayableAudioUrl(track)
       }
     }
@@ -281,29 +324,44 @@ async function fetchAndStoreTrack(track: StudyTrack): Promise<boolean> {
   }
 }
 
-function buildDownloadOrder(priorityTrackId?: string): StudyTrack[] {
+/** Smart download order: auto-prefetch ONLY lightweight short tracks (1-3 MB); long mixes (40-44 MB) only on demand or explicit opt-in. */
+export function buildSmartDownloadOrder(opts: {
+  tracks?: readonly StudyTrack[]
+  cached?: ReadonlySet<string>
+  priorityTrackId?: string
+  allowPriorityLarge?: boolean
+  includeAllLarge?: boolean
+}): StudyTrack[] {
+  const list = opts.tracks ?? STUDY_TRACKS
+  const done = opts.cached ?? cachedIds
   const ordered: StudyTrack[] = []
   const seen = new Set<string>()
   const add = (track?: StudyTrack) => {
-    if (!track || seen.has(track.id) || cachedIds.has(track.id)) return
+    if (!track || seen.has(track.id) || done.has(track.id)) return
     seen.add(track.id)
     ordered.push(track)
   }
 
-  if (priorityTrackId) {
-    add(STUDY_TRACKS.find((t) => t.id === priorityTrackId))
+  if (opts.priorityTrackId) {
+    const target = list.find((t) => t.id === opts.priorityTrackId)
+    if (target && (target.category === 'track' || opts.allowPriorityLarge || opts.includeAllLarge)) {
+      add(target)
+    }
   }
-  // Cache short crisp tracks first (~1.3-3.4MB each -> 10/14 ready within seconds), then longer focus mixes
-  for (const t of STUDY_TRACKS) {
+  // Auto-prefetch lightweight short tracks (1.3-3.4 MB each, ~25 MB total)
+  for (const t of list) {
     if (t.category === 'track') add(t)
   }
-  for (const t of STUDY_TRACKS) {
-    add(t)
+  // Long mixes (40-44 MB each) ONLY when explicitly requested ("Simpan semua offline")
+  if (opts.includeAllLarge) {
+    for (const t of list) {
+      if (t.category !== 'track') add(t)
+    }
   }
   return ordered
 }
 
-async function runCacheQueue(initialPriorityId?: string) {
+async function runCacheQueue(initialPriority?: { id: string; allowLarge: boolean }) {
   if (queueRunning) return
   queueRunning = true
   try {
@@ -317,53 +375,82 @@ async function runCacheQueue(initialPriorityId?: string) {
       }
     }
 
-    let nextPriority = initialPriorityId
-    while (cachedIds.size < STUDY_TRACKS.length) {
+    let nextPriority = initialPriority
+    while (true) {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) break
-      const activePriority = priorityOverrideId ?? nextPriority
-      priorityOverrideId = null
+      const activePriority = priorityOverride ?? nextPriority
+      priorityOverride = null
       nextPriority = undefined
 
-      const queue = buildDownloadOrder(activePriority)
+      const queue = buildSmartDownloadOrder({
+        priorityTrackId: activePriority?.id,
+        allowPriorityLarge: activePriority?.allowLarge,
+        includeAllLarge: includeLargeMixes,
+      })
       const nextTrack = queue[0]
       if (!nextTrack) break
 
       await fetchAndStoreTrack(nextTrack)
-      // Yield gently between background downloads so UI/study interactions never stutter
-      await new Promise((r) => setTimeout(r, 180))
+      await new Promise((r) => setTimeout(r, 220))
     }
   } finally {
     queueRunning = false
     downloadingId = null
+    if (cachedIds.size >= STUDY_TRACKS.length) {
+      downloadingAll = false
+    } else if (includeLargeMixes) {
+      downloadingAll = false
+    }
     emit()
   }
 }
 
-/** Non-blocking background pre-cacher for all 14 tracks (starts after initial paint). */
+/** Non-blocking background pre-cacher for lightweight short tracks only (never auto-drains 189 MB on boot). */
 export function initStudyMusicCache(priorityTrackId?: string): void {
   if (typeof window === 'undefined') return
+  if (priorityTrackId) setActiveMusicTrack(priorityTrackId)
   if (prefetchStarted) {
-    if (priorityTrackId) prioritizeMusicTrackCache(priorityTrackId)
+    if (priorityTrackId) prioritizeMusicTrackCache(priorityTrackId, { allowLarge: false })
     return
   }
   prefetchStarted = true
-  if (priorityTrackId) priorityOverrideId = priorityTrackId
+  if (priorityTrackId) priorityOverride = { id: priorityTrackId, allowLarge: false }
 
   const kickOff = () => {
-    void runCacheQueue(priorityTrackId)
+    void runCacheQueue(priorityTrackId ? { id: priorityTrackId, allowLarge: false } : undefined)
   }
 
   if (typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(kickOff, { timeout: 1400 })
+    window.requestIdleCallback(kickOff, { timeout: 1600 })
   } else {
-    globalThis.setTimeout(kickOff, 600)
+    globalThis.setTimeout(kickOff, 700)
   }
 }
 
-export function prioritizeMusicTrackCache(trackId: string): void {
-  if (typeof window === 'undefined' || cachedIds.has(trackId)) return
-  priorityOverrideId = trackId
+/** Prioritize caching a specific track (pass allowLarge: true when user actively plays a 40 MB mix). */
+export function prioritizeMusicTrackCache(
+  trackId: string,
+  opts?: { allowLarge?: boolean },
+): void {
+  if (typeof window === 'undefined') return
+  const allowLarge = opts?.allowLarge ?? false
+  if (cachedIds.has(trackId)) return
+  const track = STUDY_TRACKS.find((t) => t.id === trackId)
+  if (!track) return
+  if (track.category !== 'track' && !allowLarge && !includeLargeMixes) return
+  priorityOverride = { id: trackId, allowLarge }
   if (!queueRunning) {
-    void runCacheQueue(trackId)
+    void runCacheQueue({ id: trackId, allowLarge })
+  }
+}
+
+/** Explicit user opt-in to download all 14 tracks including the 4 long mixes (~189 MB total) for offline use. */
+export function downloadAllTracksOffline(): void {
+  if (typeof window === 'undefined') return
+  includeLargeMixes = true
+  downloadingAll = cachedIds.size < STUDY_TRACKS.length
+  emit()
+  if (!queueRunning) {
+    void runCacheQueue(activeTrackId ? { id: activeTrackId, allowLarge: true } : undefined)
   }
 }

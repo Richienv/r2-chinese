@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react'
 import { ChevronDown } from './Icons'
 import { t } from '../lib/i18n'
 import { STUDY_TRACKS, studyMusicPlayer } from '../lib/studyMusic'
-import { getMusicCacheSnapshot, subscribeMusicCache } from '../lib/studyMusicCache'
+import {
+  downloadAllTracksOffline,
+  getMusicCacheSnapshot,
+  subscribeMusicCache,
+} from '../lib/studyMusicCache'
 import { Sheet } from './Sheet'
 import '../styles/study-music.css'
 
@@ -55,6 +59,12 @@ function duration(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
+const VOLUME_PRESETS = [
+  { label: 'Pelan', value: 0.2 },
+  { label: 'Pas', value: 0.45 },
+  { label: 'Kencang', value: 0.8 },
+] as const
+
 export function StudyMusicSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const player = studyMusicPlayer()
   const [state, setState] = useState(player.snapshot)
@@ -68,24 +78,23 @@ export function StudyMusicSheet({ open, onClose }: { open: boolean; onClose: () 
   const track = STUDY_TRACKS.find((item) => item.id === state.trackId) ?? STUDY_TRACKS[0]
   const active = state.on || state.loading
   const allCached = cache.cachedCount >= cache.totalCount
+  const shortReady = cache.shortCachedCount >= cache.shortTotalCount
+  const remainingLargeCount = cache.tracks.filter((tr) => tr.category !== 'track' && !tr.cached).length
 
   return (
     <Sheet onClose={onClose} label={t('Study music')} closeLabel={t('Close music')}>
       <div className="music-panel">
         <div className="music-cache-head">
-          <div className="kicker-ink">{t('YOUR FOCUS SPACE')}</div>
-          <span className={`music-cache-badge${allCached ? ' is-ready' : ''}`}>
+          <h2>Musik Belajar</h2>
+          <span className={`music-cache-badge${allCached || shortReady ? ' is-ready' : ''}`}>
             <i className="music-cache-dot" aria-hidden="true" />
             {allCached
-              ? `Siap offline · ${cache.cachedCount}/${cache.totalCount} lagu`
+              ? `Offline ${cache.cachedCount}/${cache.totalCount}`
               : cache.downloadingId
-                ? `Menyimpan offline · ${cache.cachedCount}/${cache.totalCount}`
-                : `Cache offline · ${cache.cachedCount}/${cache.totalCount}`}
+                ? `Unduh ${cache.cachedCount}/${cache.totalCount}`
+                : `Offline ${cache.cachedCount}/${cache.totalCount}`}
           </span>
         </div>
-
-        <h2>{t('Settle into studying.')}</h2>
-        <p className="music-note">{t('Music softens automatically when a lesson speaks.')}</p>
 
         <div className="music-now">
           <span className="music-cover">
@@ -129,7 +138,9 @@ export function StudyMusicSheet({ open, onClose }: { open: boolean; onClose: () 
               : state.on
                 ? state.ducked
                   ? t('Softened for lesson audio')
-                  : t('Playing')
+                  : state.muffled
+                    ? 'Memutar · Mode Muffled hangat'
+                    : t('Playing')
                 : t('Paused')}
         </div>
 
@@ -138,24 +149,42 @@ export function StudyMusicSheet({ open, onClose }: { open: boolean; onClose: () 
             {t('Natural')}
           </button>
           <button type="button" aria-pressed={state.muffled} onClick={() => player.muffle(true)}>
-            {t('Muffled')}
+            {t('Muffled')} · Lo-Fi
           </button>
         </div>
 
-        <label className="music-volume">
-          <span>
-            {t('Music volume')}
-            <output>{Math.round(state.volume * 100)}%</output>
-          </span>
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            value={state.volume}
-            onChange={(event) => player.volume(Number(event.target.value))}
-          />
-        </label>
+        <div className="music-volume-block">
+          <label className="music-volume">
+            <span>
+              {t('Music volume')}
+              <output>{Math.round(state.volume * 100)}%</output>
+            </span>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value={state.volume}
+              onInput={(event) => player.volume(Number((event.target as HTMLInputElement).value))}
+              onChange={(event) => player.volume(Number(event.target.value))}
+            />
+          </label>
+          <div className="music-volume-presets" role="group" aria-label="Preset volume musik">
+            {VOLUME_PRESETS.map((p) => {
+              const activePreset = Math.abs(state.volume - p.value) < 0.04
+              return (
+                <button
+                  key={p.label}
+                  type="button"
+                  aria-pressed={activePreset}
+                  onClick={() => player.volume(p.value)}
+                >
+                  {p.label} · {Math.round(p.value * 100)}%
+                </button>
+              )
+            })}
+          </div>
+        </div>
 
         <div className="music-options">
           <button type="button" aria-pressed={state.repeat} onClick={() => player.repeat(!state.repeat)}>
@@ -189,6 +218,23 @@ export function StudyMusicSheet({ open, onClose }: { open: boolean; onClose: () 
           </select>
         </label>
 
+        {remainingLargeCount > 0 && (
+          <div className="music-offline-cta">
+            <div>
+              <strong>{remainingLargeCount} mix panjang (40 MB)</strong>
+              <small>Streaming otomatis · unduh bila perlu</small>
+            </div>
+            <button
+              type="button"
+              className="music-offline-btn"
+              disabled={cache.downloadingAll}
+              onClick={() => downloadAllTracksOffline()}
+            >
+              {cache.downloadingAll ? 'Mengunduh…' : 'Simpan semua'}
+            </button>
+          </div>
+        )}
+
         <div className="music-library-head">
           <h3>{t('Your music')}</h3>
           <span>{STUDY_TRACKS.length}</span>
@@ -207,7 +253,13 @@ export function StudyMusicSheet({ open, onClose }: { open: boolean; onClose: () 
                 {item.title}
                 <small>
                   {item.artist ? `${item.artist} · ` : ''}
-                  {item.cached ? 'Tersimpan offline' : cache.downloadingId === item.id ? 'Mengunduh…' : 'Siap putar'}
+                  {item.cached
+                    ? 'Tersimpan offline'
+                    : cache.downloadingId === item.id
+                      ? 'Mengunduh…'
+                      : item.category === 'mix'
+                        ? 'Mix panjang · streaming / simpan saat putar'
+                        : 'Siap putar'}
                 </small>
               </span>
               <span className="music-duration">{duration(item.seconds)}</span>
@@ -282,8 +334,7 @@ export function StudyMusic({ compact = false }: { compact?: boolean }) {
           aria-haspopup="dialog"
           onClick={() => setOpen(true)}
         >
-          <MusicIcon size={18} />
-          {state.on && <i aria-hidden="true" />}
+          {state.on ? <EqualizerBars /> : <MusicIcon size={18} />}
         </button>
       ) : (
         <section className="music-card" aria-label={t('Study music')}>
