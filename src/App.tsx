@@ -635,7 +635,7 @@ function Shell() {
           void store.syncNow()
         }}
       />
-      <AudioStatus />
+      <AudioStatus hidden={open} />
       <Suspense
         fallback={
           <div className="overlay route-loading" role="status">
@@ -648,6 +648,7 @@ function Shell() {
             lesson={overlay.lesson}
             startStep={overlay.startStep}
             onWords={(words, title) => setOverlay({ kind: 'review', words, title })}
+            onOpenScene={(sceneId) => setOverlay({ kind: 'scene', sceneId })}
             onClose={closeOverlay}
           />
         )}
@@ -655,6 +656,7 @@ function Shell() {
           <WordsSession
             lesson={overlay.lesson}
             node={overlay.kind === 'path' ? overlay.node : (overlay.node ?? 't1')}
+            onOpenScene={(sceneId) => setOverlay({ kind: 'scene', sceneId })}
             onClose={closeOverlay}
           />
         )}
@@ -749,6 +751,7 @@ function Shell() {
             key={`h1u-${overlay.unit}-${overlay.node ?? 'kenali'}`}
             unitNumber={overlay.unit}
             initialNode={overlay.node}
+            onOpenScene={(sceneId) => setOverlay({ kind: 'scene', sceneId })}
             onClose={closeOverlay}
           />
         )}
@@ -759,7 +762,12 @@ function Shell() {
             onClose={closeOverlay}
           />
         )}
-        {overlay?.kind === 'hsk1-recall' && <Hsk1RecallOverlay onClose={closeOverlay} />}
+        {overlay?.kind === 'hsk1-recall' && (
+          <Hsk1RecallOverlay
+            onOpenScene={(sceneId) => setOverlay({ kind: 'scene', sceneId })}
+            onClose={closeOverlay}
+          />
+        )}
         {overlay?.kind === 'rescue' && (
           <CoupleStreakRescueOverlay
             rescueId={overlay.rescueId}

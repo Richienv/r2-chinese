@@ -221,3 +221,26 @@ export const HelpCircleIcon = ({ size = 18, className }: P) => (
     <circle cx="12" cy="17.2" r="0.6" fill="currentColor" stroke="none" />
   </svg>
 )
+
+export const VolumeIcon = ({ size = 18, className }: P) => (
+  <svg {...base(size)} className={className} aria-hidden="true">
+    <path d="M11 5 6 9H3v6h3l5 4V5z" />
+    <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+    <path d="M18.5 6a8.5 8.5 0 0 1 0 12" />
+  </svg>
+)
+
+export const VolumeOffIcon = ({ size = 18, className }: P) => (
+  <svg {...base(size)} className={className} aria-hidden="true">
+    <path d="M11 5 6 9H3v6h3l5 4V5z" />
+    <path d="m21 9-6 6M15 9l6 6" />
+  </svg>
+)
+
+export const MicIcon = ({ size = 20, className }: P) => (
+  <svg {...base(size)} className={className} aria-hidden="true">
+    <rect x="9" y="2.5" width="6" height="11" rx="3" />
+    <path d="M5 10.5a7 7 0 0 0 14 0" />
+    <path d="M12 17.5v4M8.5 21.5h7" />
+  </svg>
+)

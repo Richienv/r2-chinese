@@ -10,8 +10,11 @@ import { ListenCue } from './ListenCue'
 import { ReviewReport } from './ReviewReport'
 import { StrokeWord } from './StrokeWord'
 import { playAdvance, playCorrect, playHint, playReveal, playWrong } from '../lib/sfx'
-import { blankedExample, corpusPeers, enrichVocab, exampleFor, vocabIndex } from '../lib/content'
+import { bilingualMeanings, blankedExample, corpusPeers, enrichVocab, exampleFor, vocabIndex } from '../lib/content'
 import { buildRecallPromptContext, nearSynonymFeedback, type NearSynonymMatch, type RecallPromptContext } from '../lib/recallContext'
+import { evaluateRecallAttempt, type ProximityResult } from '../lib/recallProximity'
+import { wordState } from '../lib/learningEngine'
+import { graduationStatus, SAFE_STREAK_TARGET } from '../lib/srs'
 import { characterTiles, type ExWord } from '../lib/exercises'
 import { rng, seedOf, shuffle } from '../lib/seeded'
 import { playTick } from '../lib/sfx'
@@ -222,6 +225,7 @@ function TypedRecall({
   const [checkCount, setCheckCount] = useState(0)
   const [typedReview, setTypedReview] = useState<Review | null>(null)
   const [typedChange, setTypedChange] = useState<ReviewComparison | null>(null)
+  const [proxResult, setProxResult] = useState<ProximityResult | null>(null)
   const handwriting = useHandwritingWordAssessment(inputMode === 'draw')
   const assisted = hint > 0 || missed || helped || externallyAssisted
   const mode = (): RecallAttemptMode => (inputMode === 'draw' ? 'writing' : cue === 'sound' ? 'listening' : 'recall')
@@ -261,11 +265,28 @@ function TypedRecall({
       }
     }
     setSynonymMatch(null)
+    const bi = bilingualMeanings(word.zh)
+    const prox = evaluateRecallAttempt({
+      input: answer,
+      word: {
+        zh: word.zh,
+        pinyin: word.pinyin,
+        en: bi.en || word.en,
+        id: bi.id || word.en,
+        pos: word.pos,
+        when: word.when,
+        usage: word.usage,
+      },
+      mode: cue === 'sound' ? 'listening' : 'recall',
+      hintsUsed: hint,
+      peers,
+    })
+    setProxResult(prox)
     const review = reviewTypedWord(recallTask('Type', cue, taskWord, characterCount), answer, word.zh)
     // Only a fully passing review is a correct answer; the exact-match rule is the same one as before.
     setTypedChange(typedReview ? compareReviews(typedReview, review) : null)
     setTypedReview(review)
-    setFeedbackMessage(t('Not quite'))
+    setFeedbackMessage(prox.reason || t('Not quite'))
     score(correct, assisted)
   }
 
@@ -449,7 +470,15 @@ function TypedRecall({
         </form>
       )}
       {inputMode === 'type' && typedReview && !solved && !revealed && (
-        <RepairEditor
+        <>
+          {proxResult && proxResult.zone !== 'exact' && (
+            <p className="calm-prox-note" data-zone={proxResult.zone} role="status">
+              <strong>{proxResult.zone === 'almost' ? 'Dikit lagi' : 'Coba lagi'}</strong>
+              {' · '}
+              {proxResult.reason}
+            </p>
+          )}
+          <RepairEditor
           key={checkCount}
           response={answer}
           reference={word.zh}
@@ -468,6 +497,7 @@ function TypedRecall({
             score(correct, true)
           }}
         />
+        </>
       )}
       {inputMode === 'type' && typedReview && solved && (
         <details className="recall-answer-details"><summary>{t('Answer details')}</summary><ReviewReport review={typedReview} comparison={typedChange} compact revealed={() => true} /></details>
@@ -629,11 +659,27 @@ function SpeakRecall({ word: rawWord, n, of, externallyAssisted = false, repeatO
 
 const ANSWER_STAGES = [0, 520, 1050] as const
 
-/** Hanzi and pinyin first, then the meaning, then the word in a sentence. */
+/** Hanzi and pinyin first, then the meaning, then calm memory progress, then example. */
 function RecallAnswer({ word, showStrokes, assisted, comesBack, onComplete }: { word: Vocab; showStrokes: boolean; assisted: boolean; comesBack: boolean; onComplete: () => void }) {
-  const { prefs } = useStore()
+  const store = useStore()
+  const { prefs } = store
   const example = exampleFor(word.zh)
   const reveal = useStagedReveal(ANSWER_STAGES, word.zh)
+  const bi = bilingualMeanings(word.zh)
+  const primaryMeaning = getLang() === 'id' ? bi.id || word.en : bi.en || word.en
+  const secondaryMeaning =
+    getLang() === 'id'
+      ? bi.en && bi.en.toLowerCase() !== primaryMeaning.toLowerCase()
+        ? bi.en
+        : ''
+      : bi.id && bi.id.toLowerCase() !== primaryMeaning.toLowerCase()
+        ? bi.id
+        : ''
+  const ws = wordState(store, word.zh)
+  const activeCard = ws.skills.recall ?? ws.skills.reading ?? store.cards[word.zh]
+  const grad = graduationStatus(activeCard)
+  const filledDots = Math.min(SAFE_STREAK_TARGET, grad.streak)
+
   return (
     <div className="production-source recall-answer" data-assisted={assisted}>
       <div className="recall-answer-head" data-reveal={reveal.at(0)} data-reveal-kind="hanzi">
@@ -645,7 +691,24 @@ function RecallAnswer({ word, showStrokes, assisted, comesBack, onComplete }: { 
         {prefs.showPinyin && <p className="recall-answer-pinyin">{word.pinyin}</p>}
         <HearButton text={word.zh} label={t('Hear the word')} />
       </div>
-      {prefs.showEnglish && <p className="recall-answer-meaning" data-reveal={reveal.at(1)}>{word.en}</p>}
+      {prefs.showEnglish && (
+        <div data-reveal={reveal.at(1)}>
+          <p className="recall-answer-meaning">{primaryMeaning}</p>
+          {secondaryMeaning && (
+            <p style={{ margin: '2px 0 0', fontSize: 13, color: 'var(--muted)' }}>{secondaryMeaning}</p>
+          )}
+        </div>
+      )}
+      <p className="calm-memory-line" data-reveal={reveal.at(1)}>
+        <span className="calm-memory-dots" aria-hidden="true">
+          {[0, 1, 2].map((d) => (
+            <i key={d} className={d < filledDots ? 'is-on' : ''} />
+          ))}
+        </span>
+        <span>
+          {grad.isSafe ? 'Aman di ingatan' : `${filledDots}/${SAFE_STREAK_TARGET} menuju Aman`}
+        </span>
+      </p>
       {example && (
         <div className="recall-answer-example" data-reveal={reveal.at(2)}>
           <p lang="zh-CN">{example.zh}</p>

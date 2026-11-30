@@ -40,6 +40,31 @@ export function findSceneForWord(zh: string): LivingScene | null {
   return WORD_TO_SCENE.get(zh) ?? null
 }
 
+/** Find matching living scenes for a set of lesson/unit words, ranked by overlap & profile fit. */
+export function findScenesForWords(
+  words: readonly string[],
+  memberId: 'richie' | 'renita' = 'richie',
+): Array<{ scene: LivingScene; matchedWords: string[] }> {
+  const wordSet = new Set(words.filter(Boolean))
+  if (wordSet.size === 0) return []
+  const scored: Array<{ scene: LivingScene; matchedWords: string[]; rank: number }> = []
+  for (const scene of ALL_SCENES) {
+    const pool =
+      memberId === 'renita'
+        ? [...scene.hsk1Words]
+        : [...new Set([...scene.hsk4Words, ...scene.kerjaWords])]
+    const matchedWords = pool.filter((w) => wordSet.has(w))
+    if (matchedWords.length === 0) continue
+    let rank = matchedWords.length * 10
+    if (memberId === 'renita' && (scene.arena === 'harian' || scene.arena === 'ngobrol')) rank += 6
+    if (memberId === 'renita' && scene.renitaFriendly) rank += 4
+    scored.push({ scene, matchedWords, rank })
+  }
+  return scored
+    .sort((a, b) => b.rank - a.rank || a.scene.order - b.scene.order)
+    .map(({ scene, matchedWords }) => ({ scene, matchedWords }))
+}
+
 export interface ReflexRound {
   scene: LivingScene
   cue: RoleplayCue

@@ -4,6 +4,7 @@ import { LearningPath } from '../components/LearningPath'
 import { HskPracticeEntry } from '../components/HskPracticeEntry'
 import { MemberBadge } from '../components/MemberBadge'
 import { StudyMusic } from '../components/StudyMusic'
+import { BoltIcon } from '../components/Icons'
 import { SkipLevelControl } from '../components/SkipLevelModal'
 import { COURSE_META, useCourse } from '../lib/course'
 import { t } from '../lib/i18n'
@@ -155,15 +156,16 @@ export function Learn({
       </div>
       <header className="page-heading"><p>{COURSE_META[course].title}</p><h1>{t('Materials')}</h1><span>{t('Lessons and practice, in one place.')}</span></header>
       {(onOpenSceneHub || onOpenReflex) && (
-        <div className="home-scene-actions" style={{ marginBottom: 12 }}>
+        <div className="home-scene-actions" style={{ marginBottom: 14 }}>
           {onOpenSceneHub && (
-            <button type="button" className="home-scene-cta" onClick={onOpenSceneHub}>
-              🎭 Adegan Nyata (15)
+            <button type="button" className="home-scene-soft-btn" onClick={onOpenSceneHub}>
+              Adegan Nyata (15)
             </button>
           )}
           {onOpenReflex && (
-            <button type="button" className="home-scene-reflex-btn" onClick={onOpenReflex}>
-              ⚡ Refleks 60d
+            <button type="button" className="home-scene-outline-btn" onClick={onOpenReflex}>
+              <BoltIcon size={14} />
+              <span>Refleks 60 dtk</span>
             </button>
           )}
         </div>

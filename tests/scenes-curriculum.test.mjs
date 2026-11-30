@@ -11,6 +11,7 @@ import {
   SCENE_ARENAS,
   SCENES_BY_ARENA,
   findSceneForWord,
+  findScenesForWords,
 } from '../src/data/scenes/index.ts'
 import {
   evaluateSceneResponse,
@@ -183,8 +184,101 @@ test('SceneSession Step 1 starts Audio-First with Hanzi & Pinyin hidden by defau
     assert.match(html, /Putar Dialog/)
     assert.match(html, /Teks tertutup/)
     assert.match(html, /Intip teks/)
+    // Header shows full scene title with NO MemberBadge pill crowding it
+    assert.match(html, /Minta cek &amp; revisi sopan|Minta cek & revisi sopan/)
+    assert.doesNotMatch(html, /member-badge-pill/)
     // Step 1 must NOT reveal raw Hanzi line before user taps "Intip teks" or moves to Step 3!
     assert.doesNotMatch(html, /麻烦帮我看一下呗/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('findScenesForWords bridges HSK 4 lessons and HSK 1 Renita units to matching living scenes', () => {
+  const hsk4Matches = findScenesForWords(['熟悉', '负责', '总结'], 'richie')
+  assert.ok(hsk4Matches.length >= 1)
+  assert.equal(hsk4Matches[0].scene.id, 'kampus-kelompok')
+  assert.ok(hsk4Matches[0].matchedWords.includes('熟悉'))
+
+  const hsk1Matches = findScenesForWords(['喝', '茶', '杯子', '少'], 'renita')
+  assert.ok(hsk1Matches.length >= 1)
+  assert.equal(hsk1Matches[0].scene.id, 'harian-kopi')
+  assert.equal(hsk1Matches[0].scene.arena, 'harian')
+})
+
+test('HSK 4 LessonFlow TextView includes calm "Dengar dulu" Audio-First toggle and ReviewFlow header has no profile badge', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'yulu-hsk4-bridge-'))
+  try {
+    const result = await build({
+      stdin: {
+        contents: `
+          import React from 'react';
+          import { renderToStaticMarkup } from 'react-dom/server';
+          import { LessonFlow } from './src/screens/Lesson';
+          import { ReviewFlow } from './src/screens/Review';
+          import { StoreProvider } from './src/store/store';
+          import { CourseProvider } from './src/lib/course';
+          import { AuthProvider } from './src/auth/AuthProvider';
+
+          export function renderAll() {
+            const prevDoc = globalThis.document;
+            globalThis.document = { body: {}, addEventListener() {} };
+            try {
+              const lessonHtml = renderToStaticMarkup(
+                <AuthProvider><CourseProvider><StoreProvider>
+                  <LessonFlow lesson={1} onClose={() => {}} />
+                </StoreProvider></CourseProvider></AuthProvider>
+              );
+              const reviewHtml = renderToStaticMarkup(
+                <AuthProvider><CourseProvider><StoreProvider>
+                  <ReviewFlow words={['熟悉']} onClose={() => {}} />
+                </StoreProvider></CourseProvider></AuthProvider>
+              );
+              return { lessonHtml, reviewHtml };
+            } finally {
+              if (prevDoc) globalThis.document = prevDoc;
+              else delete globalThis.document;
+            }
+          }
+        `,
+        resolveDir: root,
+        loader: 'tsx',
+      },
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      write: false,
+      logLevel: 'silent',
+      define: { 'import.meta.env': '{}' },
+      plugins: [
+        {
+          name: 'headless-hsk4-bridge',
+          setup(b) {
+            b.onResolve({ filter: /^react-dom$/ }, () => ({ path: 'react-dom', namespace: 'portal' }))
+            b.onLoad({ filter: /.*/, namespace: 'portal' }, () => ({
+              contents: 'export const createPortal = (c) => c;',
+              loader: 'js',
+            }))
+            b.onResolve({ filter: /\.(css|bin|TXT)(\?url)?$/ }, (args) => ({ path: args.path, namespace: 'asset' }))
+            b.onLoad({ filter: /.*/, namespace: 'asset' }, () => ({
+              contents: 'export default "local-asset"',
+              loader: 'js',
+            }))
+            b.onLoad({ filter: /[\/]src[\/]lib[\/].*\.ts$/ }, (args) => ({
+              contents: readFileSync(args.path, 'utf8').replaceAll('import.meta.glob', '(() => ({}))'),
+              loader: 'ts',
+            }))
+          },
+        },
+      ],
+    })
+    const out = join(dir, 'bridge-ssr.cjs')
+    writeFileSync(out, result.outputFiles[0].contents)
+    const mod = createRequire(import.meta.url)(out)
+    const { lessonHtml, reviewHtml } = mod.renderAll()
+
+    assert.match(lessonHtml, /Dengar dulu/)
+    assert.doesNotMatch(reviewHtml, /member-badge-pill/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

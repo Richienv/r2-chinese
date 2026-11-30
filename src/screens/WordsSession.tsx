@@ -18,7 +18,9 @@ import {
   ChineseHear,
   hasHanzi,
 } from '../components/Hear'
-import { CloseIcon, LockIcon } from '../components/Icons'
+import { CloseIcon, HeadphonesIcon, LockIcon } from '../components/Icons'
+import { AudioNoticeInline } from '../components/AudioStatus'
+import { speak } from '../lib/speech'
 import { getLesson, lookup, type Example } from '../lib/content'
 import { recordHistory } from '../lib/history'
 import { t } from '../lib/i18n'
@@ -47,10 +49,12 @@ type QuizState = { wrong: string[]; solved: boolean; missed: boolean }
 export function WordsSession({
   lesson,
   node = 't1',
+  onOpenScene,
   onClose,
 }: {
   lesson: number
   node?: PathNode
+  onOpenScene?: (sceneId: string) => void
   onClose: () => void
 }) {
   const store = useStore()
@@ -59,12 +63,12 @@ export function WordsSession({
   }
   return (
     <MomentumProvider>
-      <WordsRunner lesson={lesson} node={node} onClose={onClose} />
+      <WordsRunner lesson={lesson} node={node} onOpenScene={onOpenScene} onClose={onClose} />
     </MomentumProvider>
   )
 }
 
-function WordsRunner({ lesson, node, onClose }: { lesson: number; node: PathNode; onClose: () => void }) {
+function WordsRunner({ lesson, node, onOpenScene, onClose }: { lesson: number; node: PathNode; onOpenScene?: (sceneId: string) => void; onClose: () => void }) {
   const store = useStore()
   const { user } = useAuth()
   // Production activities change the sequence; don't reinterpret old numeric checkpoints.
@@ -299,6 +303,7 @@ function WordsRunner({ lesson, node, onClose }: { lesson: number; node: PathNode
         <ComboBadge />
         <XpFloat />
       </div>
+      <AudioNoticeInline />
 
       <SessionProgress kind={step.kind} {...('n' in step && (step.kind === 'teach' || route.inPractice) ? { n: step.n, of: step.of } : {})} />
 
@@ -401,7 +406,11 @@ function WordsRunner({ lesson, node, onClose }: { lesson: number; node: PathNode
               onPick={answerQuiz}
             />
           ) : (
-            <SessionSummary title={getLesson(lesson).title.zh} words={sessionWords} />
+            <SessionSummary
+              title={getLesson(lesson).title.zh}
+              words={sessionWords.length > 0 ? sessionWords : getLesson(lesson).vocab.map((v) => v.zh)}
+              onOpenScene={onOpenScene}
+            />
           )}
           {route.canFinish && !(step.kind === 'quiz' && quizState?.solved) && <PracticeExit onFinish={route.finish} />}
         </div>
@@ -430,6 +439,7 @@ function StepHead({ kicker, title }: { kicker: string; title: string }) {
 function ReadView({ text }: { text: LessonText }) {
   const { onWord, sheet } = useGloss()
   const { prefs } = useStore()
+  const [listenFirst, setListenFirst] = useState(false)
   const heading = text.heading_zh || text.heading_en || text.label
   return (
     <>
@@ -444,19 +454,51 @@ function ReadView({ text }: { text: LessonText }) {
       {prefs.showEnglish && text.heading_en && text.heading_zh && (
         <p className="session-read-en">{text.heading_en}</p>
       )}
-      <DialogueAudio text={text} />
-      <div className="session-read">
-        {text.lines.map((line, i) => (
-          <Line
-            key={`${text.label}-${i}`}
-            line={line}
-            self={text.type === 'dialogue' && i % 2 === 1}
-            showPinyin={prefs.showPinyin}
-            showEnglish={prefs.showEnglish}
-            onWord={onWord}
-          />
-        ))}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+        <DialogueAudio text={text} />
+        <button
+          type="button"
+          className="hsk-listen-toggle"
+          aria-pressed={listenFirst}
+          onClick={() => setListenFirst((v) => !v)}
+        >
+          <HeadphonesIcon size={14} />
+          <span>{listenFirst ? 'Tampilkan teks' : 'Dengar dulu'}</span>
+        </button>
       </div>
+      {listenFirst ? (
+        <div className="hsk-listen-first-panel" aria-live="polite">
+          <p className="hsk-listen-first-note">
+            Hanzi dan Pinyin disembunyikan sementara. Dengarkan dulu, lalu ketuk baris untuk ulang.
+          </p>
+          <div className="hsk-listen-first-list">
+            {text.lines.map((line, i) => (
+              <button
+                key={`${text.label}-lf-${i}`}
+                type="button"
+                className="hsk-listen-row"
+                onClick={() => void speak(line.zh, { rate: LINE_RATE })}
+              >
+                <span className="hsk-listen-speaker">{line.speaker || `Baris ${i + 1}`}</span>
+                <span className="hsk-listen-gist">{line.en || 'Ketuk untuk mendengar'}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="session-read">
+          {text.lines.map((line, i) => (
+            <Line
+              key={`${text.label}-${i}`}
+              line={line}
+              self={text.type === 'dialogue' && i % 2 === 1}
+              showPinyin={prefs.showPinyin}
+              showEnglish={prefs.showEnglish}
+              onWord={onWord}
+            />
+          ))}
+        </div>
+      )}
       {sheet}
     </>
   )

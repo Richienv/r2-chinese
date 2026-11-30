@@ -2,8 +2,8 @@ import { StudyMusic } from '../components/StudyMusic'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { HearButton, useAutoSpeak } from '../components/Hear'
 import { ListenCue } from '../components/ListenCue'
-import { CheckIcon, CloseIcon } from '../components/Icons'
-import { MemberBadge } from '../components/MemberBadge'
+import { BoltIcon, CheckIcon, CloseIcon, MicIcon, VolumeIcon } from '../components/Icons'
+import { AudioNoticeInline } from '../components/AudioStatus'
 import {
   bilingualMeanings,
   blankedExample,
@@ -59,6 +59,7 @@ import { playCombo, playComplete, playCorrect, playHint, playRate, playReveal, p
 import { useStagedReveal } from '../components/useStagedReveal'
 import { DAILY_GOAL, useStore } from '../store/store'
 import '../styles/recall-focus.css'
+import '../styles/scenes.css'
 import { Fireworks } from '../components/Fireworks'
 import { Flame } from '../components/Flame'
 import { GoalRing } from '../components/TodayHud'
@@ -82,13 +83,10 @@ function memoryStage(card: Card | undefined): number {
   return days >= 28 ? 3 : days >= 6 ? 2 : 1
 }
 
-function dateText(at: number, now: number) {
-  const locale = getLang() === 'id' ? 'id-ID' : 'en-GB'
-  const day = new Date(at)
-  if (day.toDateString() === new Date(now).toDateString()) {
-    return `${t('today')} ${day.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`
-  }
-  return day.toLocaleDateString(locale, { day: 'numeric', month: 'short' })
+function calmStatusLabel(zone: ProximityResult['zone'] | undefined): string {
+  if (zone === 'exact') return 'Tepat'
+  if (zone === 'almost') return 'Dikit lagi'
+  return 'Coba lagi'
 }
 
 const usable = (zh: string) => {
@@ -107,16 +105,6 @@ interface SessionStats {
   requeuedSuccess: number
   totalScore: number
   gradedCount: number
-}
-
-function MicSvg({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="9" y="2.5" width="6" height="11" rx="3" />
-      <path d="M5 10.5a7 7 0 0 0 14 0" />
-      <path d="M12 17.5v4M8.5 21.5h7" />
-    </svg>
-  )
 }
 
 /** Select default or placement Active Recall candidates strictly from core curriculum vocabulary. */
@@ -677,7 +665,7 @@ export function ReviewFlow({
     : (title ?? (getLang() === 'id' ? 'Ingatan' : 'Recall'))
 
   const promptLabel = isReflexActive
-    ? `⚡ Refleks Situasi · ${(reflexLeftMs / 1000).toFixed(1)} dtk`
+    ? `Refleks Situasi · ${(reflexLeftMs / 1000).toFixed(1)} dtk`
     : skill === 'reading'
       ? 'Tulis arti atau pinyin'
       : hideMeaning
@@ -715,7 +703,6 @@ export function ReviewFlow({
         </div>
         <span className="focus-head-title">{headerTitle}</span>
         <div className="focus-head-right">
-          <MemberBadge compact />
           {undo ? (
             <button type="button" className="focus-link" onClick={undoLast}>
               {t('Undo')}
@@ -727,6 +714,7 @@ export function ReviewFlow({
           )}
         </div>
       </header>
+      <AudioNoticeInline />
 
       {!loading && !empty && !done && (
         <div className="focus-progress" aria-label={t('Session progress')}>
@@ -764,7 +752,7 @@ export function ReviewFlow({
                 <div className="focus-card-badges">
                   {bookLabel && <span className="focus-lesson">{bookLabel}</span>}
                   <span className={`focus-streak-pill is-${gradStatus.stage}`}>
-                    {gradStatus.badge}
+                    {gradStatus.isSafe ? 'Aman' : gradStatus.streak === 0 ? 'Baru' : `${gradStatus.streak}/3`}
                   </span>
                 </div>
                 {!revealed && (
@@ -815,7 +803,7 @@ export function ReviewFlow({
                       aria-label="Mode cepat tanpa ketik"
                       onClick={() => setQuickSelfMode((v) => !v)}
                     >
-                      ⚡
+                      <BoltIcon size={15} />
                     </button>
                   </div>
                 )}
@@ -833,12 +821,13 @@ export function ReviewFlow({
                         <button
                           type="button"
                           className="focus-hint-mini"
-                          style={{ marginTop: 6 }}
+                          style={{ marginTop: 6, display: 'inline-flex', alignItems: 'center', gap: 5 }}
                           onClick={() =>
                             void speak(reflexCue.partnerZh, { voice: 'zh-CN-YunxiNeural', rate: 0 })
                           }
                         >
-                          🔊 Dengar pemicu
+                          <VolumeIcon size={14} />
+                          <span>Dengar pemicu</span>
                         </button>
                       </>
                     ) : hideMeaning ? (
@@ -945,7 +934,7 @@ export function ReviewFlow({
                             aria-pressed={recSnap.status === 'listening'}
                             title="Ucapkan Mandarin"
                           >
-                            <MicSvg size={18} />
+                            <MicIcon size={18} />
                           </button>
                         )}
                         <button
@@ -961,7 +950,7 @@ export function ReviewFlow({
 
                       {recSnap.status === 'listening' && (
                         <p className="focus-mic-status" role="status">
-                          🎙️ Mendengarkan… {recSnap.interim}
+                          Mendengarkan… {recSnap.interim}
                         </p>
                       )}
                       {recSnap.error && (
@@ -999,7 +988,7 @@ export function ReviewFlow({
 
                       <div className="focus-micro-bar">
                         <button type="button" className="focus-hint-mini" onClick={nextHint}>
-                          💡 {t('Hint')}
+                          {t('Hint')}
                           <span className="focus-hint-steps" aria-hidden="true">
                             {[0, 1].map((step) => (
                               <i key={step} data-on={step < hint} />
@@ -1065,28 +1054,19 @@ export function ReviewFlow({
                 </>
               )}
 
-              {/* REVEALED VIEW: Proximity Meter + Complete Answer + Graduation Ladder */}
+              {/* REVEALED VIEW: Calm 4-Level Hierarchy (Status -> Hero Answer -> 1-Line Progress -> Quiet Links) */}
               {revealed && (
                 <section className="focus-answer" aria-live="polite">
                   {proximity && !quickSelfMode && (
-                    <div className="focus-prox-card" data-zone={proximity.zone}>
-                      <div className="focus-prox-head">
-                        <strong className="focus-prox-badge">{proximity.badge}</strong>
-                        <span className="focus-prox-metrics">
-                          <b>{proximity.score}%</b>
-                          {responseMs > 0 && !gaveUp && <small>{(responseMs / 1000).toFixed(1)}d</small>}
-                        </span>
-                      </div>
-                      <div className="focus-prox-bar" aria-hidden="true">
-                        <i style={{ width: `${Math.max(4, proximity.score)}%` }} />
-                      </div>
-                      <p className="focus-prox-reason">
-                        {proximity.reason}
-                        {tried && proximity.zone !== 'exact' && (
-                          <span className="focus-prox-typed"> · Jawabanmu: {tried}</span>
-                        )}
+                    <div className="focus-calm-eval" data-zone={proximity.zone}>
+                      <p className="focus-calm-eval-line">
+                        <strong className="focus-calm-status">{calmStatusLabel(proximity.zone)}</strong>
+                        {' · '}
+                        <span>{proximity.reason}</span>
                       </p>
-
+                      {tried && proximity.zone !== 'exact' && (
+                        <p className="focus-calm-typed">Jawabanmu: {tried}</p>
+                      )}
                       {proximity.canQuickFix && !quickFixed && (
                         <form className="focus-quickfix" onSubmit={handleQuickFixSubmit}>
                           <input
@@ -1099,11 +1079,11 @@ export function ReviewFlow({
                             spellCheck={false}
                           />
                           <button type="submit" disabled={!quickFixText.trim()}>
-                            Latih ✓
+                            Latih
                           </button>
                         </form>
                       )}
-                      {quickFixed && <p className="focus-quickfix-ok">✓ Mantap, terekam!</p>}
+                      {quickFixed && <p className="focus-quickfix-ok">Terekam</p>}
                     </div>
                   )}
 
@@ -1119,67 +1099,61 @@ export function ReviewFlow({
                   </div>
 
                   {isReflexActive && reflexCue && (
-                    <div className="focus-prox-card" data-zone="exact">
-                      <div className="focus-prox-head">
-                        <strong className="focus-prox-badge">🗣️ Respon Native</strong>
+                    <div className="focus-calm-eval" data-zone="exact">
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <strong className="focus-calm-status">Respon sehari-hari</strong>
                         <HearButton text={reflexCue.targetZh} label="Dengar respon" />
                       </div>
                       <p style={{ margin: '4px 0 0', fontWeight: 700, fontSize: 16 }} lang="zh-CN">
                         {reflexCue.targetZh}
                       </p>
-                      <p className="focus-prox-reason">
+                      <p className="focus-calm-typed">
                         {reflexCue.targetPinyin} · {reflexCue.targetId}
                       </p>
                     </div>
                   )}
 
-                  {/* Memory Graduation Ladder (1× → 2× → 3× 🛡️ AMAN) */}
-                  <div className="focus-grad-card" data-reveal={answerReveal.at(2)}>
-                    <div className="focus-grad-steps" aria-label="Progres menuju Aman">
-                      {[1, 2, 3].map((step) => {
-                        const reached = nextStreakPreview >= step
-                        const isSafeStep = step === 3
-                        return (
-                          <span
-                            key={step}
-                            className={`focus-grad-step${reached ? ' is-reached' : ''}${isSafeStep && reached ? ' is-safe' : ''}`}
-                          >
-                            {isSafeStep ? '🛡️ Aman' : `${step}×`}
-                          </span>
-                        )
-                      })}
+                  {/* Calm 1-Line Memory Progress (3 dots · X/3 menuju Aman · ulang ...) */}
+                  <div className="focus-calm-progress" data-reveal={answerReveal.at(2)}>
+                    <div className="calm-memory-line" style={{ margin: 0 }}>
+                      <span className="calm-memory-dots" aria-hidden="true">
+                        {[1, 2, 3].map((step) => (
+                          <i key={step} className={nextStreakPreview >= step ? 'is-on' : ''} />
+                        ))}
+                      </span>
+                      <span>
+                        {nextStreakPreview >= SAFE_STREAK_TARGET
+                          ? 'Aman di ingatan'
+                          : `${Math.min(SAFE_STREAK_TARGET, nextStreakPreview)}/${SAFE_STREAK_TARGET} menuju Aman`}
+                        {recommendedPreview ? ` · ulang ${whenText(recommendedPreview.due, now)}` : ''}
+                      </span>
                     </div>
-                    {recommendedPreview && (
-                      <div className="focus-grad-schedule">
-                        Kembali <b>{whenText(recommendedPreview.due, now)}</b> · {dateText(recommendedPreview.due, now)}
-                      </div>
-                    )}
                     {willAutoRequeue && (
-                      <div className="focus-requeue-badge">🔁 Diulang 2–3 kartu lagi di sesi ini</div>
+                      <p className="focus-calm-subnote">Muncul lagi setelah 2 kartu</p>
                     )}
                     {proximity?.offerEndRequeue && (
                       <button
                         type="button"
-                        className={`focus-opt-requeue${optEndRequeue ? ' is-on' : ''}`}
+                        className="focus-quiet-link"
                         onClick={() => setOptEndRequeue((v) => !v)}
                       >
-                        {optEndRequeue ? '✓ Akan diulang di akhir sesi' : '+ Ulang di akhir sesi'}
+                        {optEndRequeue ? 'Akan diulang di akhir sesi' : 'Ulang di akhir sesi'}
                       </button>
                     )}
                   </div>
 
                   {example && (
-                    <div className="focus-post-toggles" data-reveal={answerReveal.at(2)}>
+                    <div className="focus-post-links" data-reveal={answerReveal.at(2)}>
                       <button
                         type="button"
-                        className="focus-reveal-toggle"
+                        className="focus-quiet-link"
                         aria-expanded={openExample}
                         onClick={() => {
                           playReveal()
                           setOpenExample((v) => !v)
                         }}
                       >
-                        📖 {openExample ? 'Tutup contoh ▴' : 'Contoh kalimat ▾'}
+                        {openExample ? 'Tutup contoh kalimat' : 'Contoh kalimat'}
                       </button>
                     </div>
                   )}
@@ -1241,7 +1215,7 @@ export function ReviewFlow({
                   aria-expanded={openManual}
                   onClick={() => setOpenManual((v) => !v)}
                 >
-                  {openManual ? 'Sembunyikan penilaian manual ▴' : 'Ubah penilaian manual ▾'}
+                  {openManual ? 'Tutup ubah nilai' : 'Ubah nilai'}
                 </button>
                 {openManual && (
                   <div className="focus-ratings focus-manual-grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
@@ -1286,19 +1260,19 @@ function ReviewWin({ stats }: { stats: SessionStats }) {
       <Fireworks token={burst} />
       <div className="focus-win-grid" aria-label="Ringkasan sesi recall">
         <div className="focus-win-metric">
-          <strong>🛡️ {stats.newlySafe}</strong>
+          <strong>{stats.newlySafe}</strong>
           <span>Naik Aman</span>
         </div>
         <div className="focus-win-metric">
-          <strong>🟡 {stats.almostCount}</strong>
+          <strong>{stats.almostCount}</strong>
           <span>Dikit lagi</span>
         </div>
         <div className="focus-win-metric">
-          <strong>🔁 {stats.requeuedSuccess}</strong>
+          <strong>{stats.requeuedSuccess}</strong>
           <span>Diulang & bisa</span>
         </div>
         <div className="focus-win-metric">
-          <strong>🎯 {avgScore}%</strong>
+          <strong>{avgScore}%</strong>
           <span>Skor rata-rata</span>
         </div>
       </div>

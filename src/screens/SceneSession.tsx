@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CloseIcon } from '../components/Icons'
-import { MemberBadge } from '../components/MemberBadge'
+import { AudioNoticeInline } from '../components/AudioStatus'
+import { CloseIcon, HeadphonesIcon, MicIcon, PlayIcon, VolumeIcon } from '../components/Icons'
 import { StudyMusic } from '../components/StudyMusic'
 import { ARENA_BY_ID, type LivingScene } from '../data/scenes/index.ts'
 import { useCoupleProfile } from '../lib/coupleProfile'
@@ -24,16 +24,6 @@ import '../styles/scenes.css'
 
 type StepId = 0 | 1 | 2 | 3
 const STEP_LABELS = ['Dengar', 'Ucap', 'Bedah', 'Kunci'] as const
-
-function MicSvg({ size = 28 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="9" y="2.5" width="6" height="11" rx="3" />
-      <path d="M5 10.5a7 7 0 0 0 14 0" />
-      <path d="M12 17.5v4M8.5 21.5h7" />
-    </svg>
-  )
-}
 
 export function SceneSession({
   scene,
@@ -191,13 +181,13 @@ export function SceneSession({
           <button type="button" className="focus-icon" aria-label="Tutup adegan" onClick={onClose}>
             <CloseIcon size={20} />
           </button>
+        </div>
+        <span className="scene-head-title">{scene.title}</span>
+        <div className="scene-head-right">
           <StudyMusic compact />
         </div>
-        <span className="scene-head-title">{arena.label}</span>
-        <div className="scene-head-right">
-          <MemberBadge compact />
-        </div>
       </header>
+      <AudioNoticeInline />
 
       <nav className="scene-step-bar" aria-label="Tahap belajar adegan">
         {STEP_LABELS.map((label, i) => {
@@ -223,19 +213,18 @@ export function SceneSession({
 
       <main className="scene-body">
         {step === 0 && (
-          <section className="scene-card" aria-label="Tahap 1: Dengar adegan">
+          <section className="scene-section" aria-label="Tahap 1: Dengar adegan">
             <div className="scene-meta-row">
-              <span className="scene-arena-chip">
-                {arena.icon} {arena.label}
-              </span>
-              <span className="scene-hsk-chip">{badge}</span>
+              <span className="scene-kicker">{arena.label}</span>
+              <span className="scene-meta-muted">{badge}</span>
             </div>
             <h1 className="scene-title">{scene.title}</h1>
             <p className="scene-situation">{scene.situation}</p>
 
-            <div className="scene-audio-hero">
+            <div className="scene-audio-bar">
               <button type="button" className="scene-play-btn" onClick={playWholeDialogue}>
-                <span>{playingDialogue ? '🔊 Memutar…' : '▶ Putar Dialog'}</span>
+                <PlayIcon size={16} />
+                <span>{playingDialogue ? 'Memutar dialog…' : 'Putar Dialog'}</span>
               </button>
               <button
                 type="button"
@@ -249,7 +238,8 @@ export function SceneSession({
 
             <div className="scene-peek-row">
               <span className="scene-ear-badge">
-                {peekText ? '👀 Teks terbuka' : '👂 Teks tertutup · tangkap dari suara dulu'}
+                <HeadphonesIcon size={14} />
+                <span>{peekText ? 'Teks terbuka' : 'Teks tertutup · tangkap dari suara dulu'}</span>
               </span>
               <button type="button" className="scene-text-link" onClick={() => setPeekText((v) => !v)}>
                 {peekText ? 'Tutup teks' : 'Intip teks'}
@@ -266,7 +256,7 @@ export function SceneSession({
                 >
                   <div className="scene-turn-top">
                     <span className="scene-turn-speaker">{line.speakerLabel}</span>
-                    <span aria-hidden="true">🔊</span>
+                    <VolumeIcon size={15} />
                   </div>
                   {peekText ? (
                     <>
@@ -301,15 +291,15 @@ export function SceneSession({
         )}
 
         {step === 1 && cue && (
-          <section className="scene-card" aria-label="Tahap 2: Dengar dan ucapkan langsung">
+          <section className="scene-section" aria-label="Tahap 2: Dengar dan ucapkan langsung">
             <div className="scene-meta-row">
-              <span className="scene-arena-chip">🗣️ Giliran Kamu</span>
+              <span className="scene-kicker">Giliran kamu</span>
               <button
                 type="button"
-                className={`scene-mini-audio-btn`}
+                className="scene-mini-audio-btn"
                 onClick={() => setSlowSpeed((v) => !v)}
               >
-                {slowSpeed ? '🐢 0.8×' : '⚡ 1.0×'}
+                {slowSpeed ? 'Pelan 0.8×' : 'Normal 1.0×'}
               </button>
             </div>
 
@@ -321,7 +311,8 @@ export function SceneSession({
                   className="scene-mini-audio-btn"
                   onClick={() => void speak(cue.partnerZh, { voice: 'zh-CN-YunxiNeural', rate: ttsRate })}
                 >
-                  🔊 Putar ulang
+                  <VolumeIcon size={14} />
+                  <span>Putar ulang</span>
                 </button>
               </div>
               <p className="scene-situation" style={{ color: 'var(--ink)', fontWeight: 600 }}>
@@ -337,13 +328,13 @@ export function SceneSession({
                 aria-label={recSnap.status === 'listening' ? 'Berhenti rekam' : 'Ucapkan jawaban'}
                 onClick={toggleMic}
               >
-                <MicSvg size={30} />
+                <MicIcon size={28} />
               </button>
               <span className="scene-mic-caption">
                 {recSnap.status === 'listening'
                   ? recSnap.interim || 'Mendengarkan Mandarinmu…'
                   : speechSupported
-                    ? 'Tap mikrofon & langsung jawab'
+                    ? 'Ketuk mikrofon dan langsung jawab'
                     : 'Mikrofon tidak tersedia — ketik di bawah'}
               </span>
               {recSnap.error && <span className="scene-turn-id" style={{ color: '#dc2626' }}>{recSnap.error}</span>}
@@ -358,10 +349,10 @@ export function SceneSession({
                   void speak(cue.targetZh, { voice: 'zh-CN-XiaoxiaoNeural', rate: -25 })
                 }}
               >
-                💡 Dengar contoh
+                Dengar contoh
               </button>
               <button type="button" className="scene-text-link" onClick={() => setShowTypeBox((v) => !v)}>
-                {showTypeBox ? 'Tutup ketik' : '⌨️ Ketik cepat'}
+                {showTypeBox ? 'Tutup ketik' : 'Ketik cepat'}
               </button>
             </div>
 
@@ -397,15 +388,12 @@ export function SceneSession({
               <div className="scene-eval-box" data-zone={evalRes.zone}>
                 <div className="scene-eval-top">
                   <span className="scene-eval-score">
-                    {evalRes.zone === 'exact' ? '🟢 Natural!' : evalRes.zone === 'almost' ? '🟡 Dikit lagi' : '🟠 Coba lagi'}
+                    {evalRes.zone === 'exact' ? 'Natural' : evalRes.zone === 'almost' ? 'Dikit lagi' : 'Coba lagi'}
                   </span>
-                  <span className="scene-eval-score">{evalRes.score}%</span>
-                </div>
-                <div className="scene-eval-bar">
-                  <i style={{ width: `${Math.max(8, evalRes.score)}%` }} />
+                  <span className="scene-meta-muted">{evalRes.score}%</span>
                 </div>
                 {lastSpoken && <span className="scene-turn-id">Jawabanmu: {lastSpoken}</span>}
-                <span style={{ fontSize: 13, fontWeight: 600 }}>{evalRes.reason}</span>
+                <span style={{ fontSize: 13.5, fontWeight: 500 }}>{evalRes.reason}</span>
 
                 <div className="scene-model-answer">
                   <div>
@@ -417,7 +405,8 @@ export function SceneSession({
                     className="scene-mini-audio-btn"
                     onClick={() => void speak(cue.targetZh, { voice: 'zh-CN-XiaoxiaoNeural', rate: ttsRate })}
                   >
-                    🔊 Model
+                    <VolumeIcon size={14} />
+                    <span>Dengar</span>
                   </button>
                 </div>
               </div>
@@ -427,48 +416,49 @@ export function SceneSession({
 
         {step === 2 && (
           <>
-            <section className="scene-card" aria-label="Frasa inti utuh">
+            <section className="scene-section" aria-label="Frasa inti utuh">
               <div className="scene-meta-row">
-                <span className="scene-arena-chip">🧩 Frasa Utuh ({scene.chunks.length})</span>
-                {audioSpeakFirst && <span className="scene-hsk-chip">Pinyin-First</span>}
+                <span className="scene-kicker">Frasa inti</span>
+                {audioSpeakFirst && <span className="scene-meta-muted">Pinyin-First</span>}
               </div>
               <div className="scene-chunk-list">
                 {scene.chunks.map((c, idx) => (
                   <button
                     key={`${scene.id}-c-${idx}`}
                     type="button"
-                    className="scene-chunk-btn"
+                    className="scene-chunk-row"
                     onClick={() => void speak(c.zh, { voice: 'zh-CN-XiaoxiaoNeural', rate: ttsRate })}
                   >
-                    {audioSpeakFirst ? (
-                      <>
-                        <span className="scene-chunk-py-hero">{c.pinyin}</span>
-                        <span className="scene-chunk-hanzi-soft" lang="zh-CN">Hanzi: {c.zh}</span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="scene-chunk-main" lang="zh-CN">{c.zh}</span>
-                        <span className="scene-turn-py">{c.pinyin}</span>
-                      </>
-                    )}
-                    <span style={{ fontSize: 14, fontWeight: 600 }}>{c.id}</span>
-                    <span className="scene-chunk-cue">{c.usageCue}</span>
+                    <div className="scene-chunk-copy">
+                      {audioSpeakFirst ? (
+                        <>
+                          <span className="scene-chunk-py-hero">{c.pinyin}</span>
+                          <span className="scene-chunk-hanzi-soft" lang="zh-CN">{c.zh}</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="scene-chunk-main" lang="zh-CN">{c.zh}</span>
+                          <span className="scene-turn-py">{c.pinyin}</span>
+                        </>
+                      )}
+                      <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>{c.id}</span>
+                      <span className="scene-chunk-cue">{c.usageCue}</span>
+                    </div>
+                    <VolumeIcon size={16} />
                   </button>
                 ))}
               </div>
             </section>
 
-            <section className="scene-card" aria-label="Perbandingan buku teks vs native">
-              <span className="scene-arena-chip" style={{ alignSelf: 'flex-start' }}>
-                📚 Buku Teks vs 🗣️ Native
-              </span>
-              <div className="scene-compare-grid">
+            <section className="scene-section" aria-label="Perbandingan buku teks dan sehari-hari">
+              <span className="scene-kicker">Buku teks vs sehari-hari</span>
+              <div className="scene-compare-list">
                 <button
                   type="button"
                   className="scene-compare-row"
                   onClick={() => void speak(scene.comparison.textbookZh, { rate: ttsRate })}
                 >
-                  <span className="scene-compare-tag">📚 Buku Teks (kaku)</span>
+                  <span className="scene-compare-tag">Buku teks (kaku)</span>
                   <span lang="zh-CN" style={{ fontSize: 15, fontWeight: 600 }}>{scene.comparison.textbookZh}</span>
                   <span className="scene-chunk-cue">{scene.comparison.textbookNote}</span>
                 </button>
@@ -477,19 +467,26 @@ export function SceneSession({
                   className="scene-compare-row is-native"
                   onClick={() => void speak(scene.comparison.nativeZh, { rate: ttsRate })}
                 >
-                  <span className="scene-compare-tag">🗣️ Orang China Asli</span>
-                  <span className="scene-turn-py">{scene.comparison.nativePinyin}</span>
-                  <span lang="zh-CN" style={{ fontSize: 17, fontWeight: 800 }}>{scene.comparison.nativeZh}</span>
+                  <span className="scene-compare-tag">Sehari-hari di China</span>
+                  {audioSpeakFirst ? (
+                    <>
+                      <span className="scene-turn-py" style={{ fontSize: 15 }}>{scene.comparison.nativePinyin}</span>
+                      <span className="scene-chunk-hanzi-soft" lang="zh-CN">{scene.comparison.nativeZh}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span lang="zh-CN" style={{ fontSize: 17, fontWeight: 800 }}>{scene.comparison.nativeZh}</span>
+                      <span className="scene-turn-py">{scene.comparison.nativePinyin}</span>
+                    </>
+                  )}
                   <span className="scene-chunk-cue">{scene.comparison.nativeNote}</span>
                 </button>
               </div>
             </section>
 
-            <section className="scene-card" aria-label="Pola substitusi 1 pola 3 situasi">
-              <div className="scene-meta-row">
-                <span className="scene-arena-chip">⚡ 1 Pola → 3 Situasi</span>
-              </div>
-              <div style={{ fontSize: 15, fontWeight: 700 }} lang="zh-CN">
+            <section className="scene-section" aria-label="Pola substitusi 1 pola 3 situasi">
+              <span className="scene-kicker">1 pola · 3 situasi</span>
+              <div style={{ fontSize: 15.5, fontWeight: 700 }} lang="zh-CN">
                 {scene.substitution.patternZh}
               </div>
               <div className="scene-sub-slots" role="group" aria-label="Pilih variasi">
@@ -513,43 +510,33 @@ export function SceneSession({
                 <button
                   type="button"
                   className="scene-mini-audio-btn"
+                  aria-label="Dengar contoh pola"
                   onClick={() => void speak(activeSlot.fullZh, { rate: ttsRate })}
                 >
-                  🔊
+                  <VolumeIcon size={15} />
                 </button>
               </div>
 
-              <div className="scene-hsk-strip" aria-label="Kosakata HSK terkait">
-                <span className="scene-hsk-chip">{badge}</span>
-                {mappedWords.map((w) => (
-                  <span key={w} className="scene-word-tag" lang="zh-CN">
-                    {w}
-                  </span>
-                ))}
+              <div className="scene-hsk-line" aria-label="Kosakata HSK terkait">
+                <span>{badge}:</span>
+                <strong lang="zh-CN">{mappedWords.join(' · ')}</strong>
               </div>
             </section>
           </>
         )}
 
         {step === 3 && (
-          <section className="scene-card" aria-label="Tahap 4: Terkunci ke Ingatan">
-            <div className="scene-meta-row">
-              <span className="scene-done-pill">✓ Adegan Selesai</span>
-              <span className="scene-hsk-chip">🛡️ Masuk jalur AMAN</span>
-            </div>
+          <section className="scene-surface" aria-label="Tahap 4: Terkunci ke Ingatan">
+            <span className="scene-kicker">Adegan selesai</span>
             <h1 className="scene-title">{scene.title}</h1>
             <p className="scene-situation">
               {lockedCount > 0
-                ? `${lockedCount} kata inti otomatis masuk antrean Ingatan & FSRS.`
+                ? `${lockedCount} kata inti otomatis masuk antrean Ingatan menuju Aman.`
                 : 'Frasa inti adegan ini sudah tersimpan di progresmu.'}
             </p>
-
-            <div className="scene-hsk-strip">
-              {mappedWords.map((w) => (
-                <span key={w} className="scene-word-tag" lang="zh-CN">
-                  {w}
-                </span>
-              ))}
+            <div className="scene-hsk-line">
+              <span>Terkunci:</span>
+              <strong lang="zh-CN">{mappedWords.join(' · ')}</strong>
             </div>
 
             {onPracticeWords && activeId !== 'renita' && scene.hsk4Words.length > 0 && (
@@ -558,7 +545,7 @@ export function SceneSession({
                 className="scene-secondary-btn"
                 onClick={() => onPracticeWords(scene.hsk4Words, `Refleks · ${scene.title}`)}
               >
-                🎯 Latih {scene.hsk4Words.length} kata ini di Ingatan
+                Latih {scene.hsk4Words.length} kata ini di Ingatan
               </button>
             )}
           </section>
@@ -575,7 +562,7 @@ export function SceneSession({
               setStep(1)
             }}
           >
-            Lanjut Ucapkan →
+            Lanjut Ucapkan
           </button>
         )}
         {step === 1 && (
@@ -588,7 +575,7 @@ export function SceneSession({
               setStep(2)
             }}
           >
-            {evalRes ? 'Lanjut Bedah Frasa →' : 'Lewati ke Bedah Frasa →'}
+            {evalRes ? 'Lanjut Bedah Frasa' : 'Lewati ke Bedah Frasa'}
           </button>
         )}
         {step === 2 && (
@@ -600,14 +587,14 @@ export function SceneSession({
               setStep(3)
             }}
           >
-            Kunci ke Ingatan →
+            Kunci ke Ingatan
           </button>
         )}
         {step === 3 && (
           <>
             {onStartReflex && (
               <button type="button" className="scene-primary-btn" onClick={onStartReflex}>
-                ⚡ Tes Refleks 60 Detik
+                Tes Refleks 60 Detik
               </button>
             )}
             <button type="button" className="scene-secondary-btn" onClick={onClose}>

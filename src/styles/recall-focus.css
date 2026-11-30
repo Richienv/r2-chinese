@@ -1716,3 +1716,84 @@ body .overlay.recall-focus .music-launch[data-on='true'] {
     font-size: 11px;
   }
 }
+
+/* Calm Evaluation Reveal (flat left-accent feedback, 1-line progress, quiet text links) */
+.focus-calm-eval {
+  width: 100%;
+  text-align: left;
+  padding: 10px 14px;
+  border-left: 3px solid #0f766e;
+  border-radius: 0 12px 12px 0;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.focus-calm-eval[data-zone='exact'] {
+  border-left-color: #15803d;
+  background: #f4faf6;
+}
+
+.focus-calm-eval[data-zone='almost'] {
+  border-left-color: #d97706;
+  background: #fdfaf3;
+}
+
+.focus-calm-eval[data-zone='partial'],
+.focus-calm-eval[data-zone='far'] {
+  border-left-color: #dc2626;
+  background: #fdf6f6;
+}
+
+.focus-calm-eval-line {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #334155;
+}
+
+.focus-calm-status {
+  color: #0f172a;
+  font-weight: 800;
+}
+
+.focus-calm-typed {
+  margin: 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.focus-calm-progress {
+  width: 100%;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.focus-calm-subnote {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.focus-post-links {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 2px;
+}
+
+.focus-quiet-link {
+  border: 0;
+  background: none;
+  padding: 6px 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f766e;
+  cursor: pointer;
+}

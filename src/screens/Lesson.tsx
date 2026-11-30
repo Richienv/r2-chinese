@@ -11,10 +11,13 @@ import {
   useAutoSpeakLines,
   useSpeechActive,
 } from '../components/Hear'
-import { CheckIcon, ChevronLeft, CloseIcon } from '../components/Icons'
+import { CheckIcon, ChevronLeft, CloseIcon, HeadphonesIcon } from '../components/Icons'
+import { AudioNoticeInline } from '../components/AudioStatus'
+import { SceneBridgeCard } from '../components/SceneBridgeCard'
 import { SaveStar } from '../components/SaveStar'
 import { StudyMusic } from '../components/StudyMusic'
 import { Writer } from '../components/Writer'
+import { findScenesForWords } from '../data/scenes/index.ts'
 import { focusChar, getLesson, sameCharWords } from '../lib/content'
 import { t } from '../lib/i18n'
 import { clozeQuestion, vocabQuestions, type Question } from '../lib/quiz'
@@ -58,12 +61,14 @@ export function LessonFlow({
   lesson,
   startStep = 0,
   onWords,
+  onOpenScene,
   onClose,
 }: {
   lesson: number
   startStep?: number
   /** open a scoped review over the words just learned */
   onWords?: (words: string[], title: string) => void
+  onOpenScene?: (sceneId: string) => void
   onClose: () => void
 }) {
   const l = useMemo(() => getLesson(lesson), [lesson])
@@ -201,6 +206,7 @@ export function LessonFlow({
           <CloseIcon />
         </button>
       </div>
+      <AudioNoticeInline />
 
       <div className="overlay-body" ref={bodyRef}>
         {step.kind === 'text' && <TextView text={step.text} onWord={onWord} />}
@@ -219,10 +225,11 @@ export function LessonFlow({
           />
         )}
         {step.kind === 'write' && <WriteView char={step.char} lesson={l.lesson} />}
-        {step.kind === 'notes' && <NotesView lesson={l.lesson} onWord={onWord} />}
+        {step.kind === 'notes' && <NotesView lesson={l.lesson} onWord={onWord} onOpenScene={onOpenScene} />}
         {step.kind === 'complete' && (
           <CompleteView
             lesson={l.lesson}
+            onOpenScene={onOpenScene}
             onReview={
               onWords ? () => onWords(l.vocab.map((v) => v.zh), t('Review · {title}', { title: l.title.zh })) : undefined
             }
@@ -258,6 +265,7 @@ function TextView({ text, onWord }: { text: LessonText; onWord: (v: Vocab) => vo
   const store = useStore()
   const pinyin = store.prefs.showPinyin
   const english = store.prefs.showEnglish
+  const [listenFirst, setListenFirst] = useState(false)
   return (
     <>
       <StepHead
@@ -270,39 +278,82 @@ function TextView({ text, onWord }: { text: LessonText; onWord: (v: Vocab) => vo
         </p>
       )}
 
-      <div className="row" style={{ marginBottom: 16, gap: 8 }}>
+      <div className="row" style={{ marginBottom: 16, gap: 8, flexWrap: 'wrap' }}>
         <button
+          type="button"
           className="pill-ink"
-          onClick={() => store.setPref('showPinyin', !pinyin)}
-          style={pinyin ? { color: 'var(--link-hover)', borderColor: '#f3d6c4' } : undefined}
+          aria-pressed={listenFirst}
+          onClick={() => setListenFirst((v) => !v)}
+          style={
+            listenFirst
+              ? { color: 'var(--accent, #0f766e)', borderColor: 'rgba(15, 118, 110, 0.35)', display: 'inline-flex', alignItems: 'center', gap: 6 }
+              : { display: 'inline-flex', alignItems: 'center', gap: 6 }
+          }
         >
-          {pinyin ? t('Pinyin on') : t('Pinyin off')}
+          <HeadphonesIcon size={14} />
+          <span>{listenFirst ? 'Tampilkan teks' : 'Dengar dulu'}</span>
         </button>
-        <button
-          className="pill-ink"
-          onClick={() => store.setPref('showEnglish', !english)}
-          style={english ? { color: 'var(--link-hover)', borderColor: '#f3d6c4' } : undefined}
-        >
-          {english ? t('English on') : t('English off')}
-        </button>
+        {!listenFirst && (
+          <>
+            <button
+              type="button"
+              className="pill-ink"
+              onClick={() => store.setPref('showPinyin', !pinyin)}
+              style={pinyin ? { color: 'var(--link-hover)', borderColor: '#f3d6c4' } : undefined}
+            >
+              {pinyin ? t('Pinyin on') : t('Pinyin off')}
+            </button>
+            <button
+              type="button"
+              className="pill-ink"
+              onClick={() => store.setPref('showEnglish', !english)}
+              style={english ? { color: 'var(--link-hover)', borderColor: '#f3d6c4' } : undefined}
+            >
+              {english ? t('English on') : t('English off')}
+            </button>
+          </>
+        )}
       </div>
 
       <DialogueAudio text={text} />
 
-      {text.lines.map((line, i) => (
-        <Line
-          key={i}
-          line={line}
-          self={text.type === 'dialogue' && i % 2 === 1}
-          showPinyin={pinyin}
-          showEnglish={english}
-          onWord={onWord}
-        />
-      ))}
+      {listenFirst ? (
+        <div className="hsk-listen-first-panel" aria-live="polite">
+          <p className="hsk-listen-first-note">
+            Teks ditutup sementara agar telinga menangkap suara dulu. Ketuk baris untuk mendengar ulang.
+          </p>
+          <div className="hsk-listen-first-list">
+            {text.lines.map((line, i) => (
+              <button
+                key={i}
+                type="button"
+                className="hsk-listen-row"
+                onClick={() => void speakLines([{ text: line.zh, rate: LINE_RATE }])}
+              >
+                <span className="hsk-listen-speaker">{line.speaker || `Baris ${i + 1}`}</span>
+                <span className="hsk-listen-gist">{line.en || 'Ketuk untuk mendengar'}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <>
+          {text.lines.map((line, i) => (
+            <Line
+              key={i}
+              line={line}
+              self={text.type === 'dialogue' && i % 2 === 1}
+              showPinyin={pinyin}
+              showEnglish={english}
+              onWord={onWord}
+            />
+          ))}
 
-      <p style={{ fontSize: 12, color: 'var(--muted-3)', marginTop: 6 }}>
-        {t('Tap an underlined word for its meaning.')}
-      </p>
+          <p style={{ fontSize: 12, color: 'var(--muted-3)', marginTop: 6 }}>
+            {t('Tap an underlined word for its meaning.')}
+          </p>
+        </>
+      )}
     </>
   )
 }
@@ -512,8 +563,20 @@ function WriteView({ char, lesson }: { char: string; lesson: number }) {
   )
 }
 
-function NotesView({ lesson, onWord }: { lesson: number; onWord: (v: Vocab) => void }) {
+function NotesView({
+  lesson,
+  onWord,
+  onOpenScene,
+}: {
+  lesson: number
+  onWord: (v: Vocab) => void
+  onOpenScene?: (sceneId: string) => void
+}) {
   const l = getLesson(lesson)
+  const linkedSceneMatch = useMemo(
+    () => findScenesForWords(l.vocab.map((v) => v.zh), 'richie')[0] ?? null,
+    [l.vocab],
+  )
   const compare = l.extras.compare[0]
   const sameChar = l.extras.same_char[0]
   const culture = l.extras.culture[0]
@@ -526,6 +589,16 @@ function NotesView({ lesson, onWord }: { lesson: number; onWord: (v: Vocab) => v
   return (
     <>
       <StepHead kicker={t('Notes')} title="提示" />
+
+      {linkedSceneMatch && (
+        <div style={{ marginBottom: 14 }}>
+          <SceneBridgeCard
+            scene={linkedSceneMatch.scene}
+            matchedWords={linkedSceneMatch.matchedWords}
+            onOpenScene={onOpenScene}
+          />
+        </div>
+      )}
 
       {l.warmup.length > 0 && (
         <section className="card" style={{ marginBottom: 14 }}>
@@ -633,28 +706,49 @@ function NotesView({ lesson, onWord }: { lesson: number; onWord: (v: Vocab) => v
   )
 }
 
-function CompleteView({ lesson, onReview }: { lesson: number; onReview?: () => void }) {
+function CompleteView({
+  lesson,
+  onReview,
+  onOpenScene,
+}: {
+  lesson: number
+  onReview?: () => void
+  onOpenScene?: (sceneId: string) => void
+}) {
   const l = getLesson(lesson)
+  const linkedSceneMatch = useMemo(
+    () => findScenesForWords(l.vocab.map((v) => v.zh), 'richie')[0] ?? null,
+    [l.vocab],
+  )
   return (
-    <div style={{ textAlign: 'center', paddingTop: 30 }}>
+    <div style={{ textAlign: 'center', paddingTop: 24 }}>
       <div className="medal pop">
         <CheckIcon size={46} />
       </div>
-      <h2 className="h1" style={{ marginTop: 22 }}>
+      <h2 className="h1" style={{ marginTop: 20 }}>
         {t('Lesson complete!')}
       </h2>
       <p className="sub" style={{ marginTop: 8 }}>
         {l.title.zh} · {l.title.en}
       </p>
-      <div className="row" style={{ justifyContent: 'center', marginTop: 22, flexWrap: 'wrap' }}>
+      <div className="row" style={{ justifyContent: 'center', marginTop: 20, flexWrap: 'wrap' }}>
         <span className="pill-ink">+{XP_PER_LESSON} XP</span>
         <span className="pill-ink">{t('+{n} words', { n: l.vocab.length })}</span>
-        <span className="pill-ink">🔥 {t('streak')}</span>
+        <span className="pill-ink">{t('streak')}</span>
       </div>
       {onReview && (
-        <button className="btn" style={{ marginTop: 24 }} onClick={onReview}>
+        <button className="btn" style={{ marginTop: 22 }} onClick={onReview}>
           {t('Review these {n} words now', { n: l.vocab.length })}
         </button>
+      )}
+      {linkedSceneMatch && (
+        <div style={{ textAlign: 'left', marginTop: 18 }}>
+          <SceneBridgeCard
+            scene={linkedSceneMatch.scene}
+            matchedWords={linkedSceneMatch.matchedWords}
+            onOpenScene={onOpenScene}
+          />
+        </div>
       )}
       <p style={{ fontSize: 12, color: 'var(--muted-3)', marginTop: 16, lineHeight: 1.5 }}>
         {t('All {n} new words from this lesson are now in your review deck.', { n: l.vocab.length })}

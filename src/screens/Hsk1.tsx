@@ -1,5 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { StudyMusic } from '../components/StudyMusic'
+import { AudioNoticeInline } from '../components/AudioStatus'
+import { SceneBridgeCard } from '../components/SceneBridgeCard'
+import { findScenesForWords, SCENES_BY_ID } from '../data/scenes/index.ts'
+import { evaluateRecallAttempt } from '../lib/recallProximity'
+import { canRecognizeMandarin, createMandarinRecognition, type RecognitionSnapshot } from '../lib/recognition'
 import {
   ALL_HSK1_WORDS,
   HSK1_PINYIN_DRILLS,
@@ -46,9 +51,8 @@ import { readHsk1Progress as _readHsk1ForBeast } from '../lib/hsk1'
 import { playAdvance, playCombo, playComplete, playCorrect, playHint, playReveal, playStart, playWrong } from '../lib/sfx'
 import { getSpeechSnapshot, prefetch, speak, speakLines, stopSpeech, subscribeSpeech, unlockSpeech } from '../lib/speech'
 import { SLOW_RATE, VOICE, WORD_RATE } from '../lib/voices'
-import type { Rating } from '../lib/srs'
+import { graduationStatus, SAFE_STREAK_TARGET, type Rating } from '../lib/srs'
 import { dayKey, useStore } from '../store/store'
-import { MemberBadge } from '../components/MemberBadge'
 import {
   AwardIcon,
   BookIcon,
@@ -56,14 +60,17 @@ import {
   CompassIcon,
   HeadphonesIcon,
   MessageCircleIcon,
+  MicIcon,
   PencilIcon,
   RefreshIcon,
   SparklesIcon,
   TargetIcon,
+  VolumeIcon,
 } from '../components/Icons'
 import { BasicStrokeSvg, HanziTracePad, ToneWaveSvg } from '../components/Hsk1Visuals'
 import '../styles/duo.css'
 import '../styles/hsk1.css'
+import '../styles/scenes.css'
 
 const PHASES: Array<{ phase: 1 | 2 | 3 | 4 | 5; title: string }> = [
   { phase: 1, title: 'Fase 1 · Nada & Sapaan Dasar' },
@@ -692,11 +699,11 @@ export function Hsk1ToneLabOverlay({
           <i style={{ width: `${progressPct}%` }} />
         </div>
         <div className="hsk1-hud-badges">
-          {combo >= 2 && <span className="hsk1-combo-pill">🔥 {combo}×</span>}
+          {combo >= 2 && <span className="hsk1-combo-pill">{combo}×</span>}
           <span className="hsk1-xp-pill">+{xpGain} XP</span>
-          <MemberBadge compact />
         </div>
       </header>
+      <AudioNoticeInline />
 
       <div className="hsk1-track-switcher" role="tablist">
         <button
@@ -1143,10 +1150,12 @@ interface BossItem {
 export function Hsk1SessionOverlay({
   unitNumber,
   initialNode = 'kenali',
+  onOpenScene,
   onClose,
 }: {
   unitNumber: number
   initialNode?: Hsk1NodeId
+  onOpenScene?: (sceneId: string) => void
   onClose: () => void
 }) {
   const s = useStore()
@@ -1533,11 +1542,11 @@ export function Hsk1SessionOverlay({
           <i style={{ width: `${progressPct}%` }} />
         </div>
         <div className="hsk1-hud-badges">
-          {combo >= 2 && <span className="hsk1-combo-pill">🔥 {combo}×</span>}
+          {combo >= 2 && <span className="hsk1-combo-pill">{combo}×</span>}
           <span className="hsk1-xp-pill">+{xpGain} XP</span>
-          <MemberBadge compact />
         </div>
       </header>
+      <AudioNoticeInline />
 
       <div className="hsk1-node-bar" role="tablist">
         {HSK1_NODE_ORDER.map((nid) => {
@@ -1559,47 +1568,70 @@ export function Hsk1SessionOverlay({
 
       <main className="hsk1-stage-body">
         {nodeDoneView ? (
-          <div className="hsk1-stage-card hsk1-victory-card">
-            <img className="hsk1-victory-art" src={champion.src} alt={champion.trainerTitle} />
-            <div className="hsk1-kicker-jade">
-              {node === 'bos' ? `UNIT ${unit.unit} DITUNTASKAN!` : `SIMPUL "${HSK1_NODE_META[node].label.toUpperCase()}" SELESAI!`}
-            </div>
-            <h2>{node === 'bos' ? `Skor ${bossScorePct}% · Hebat ${champion.memberName}! 🏆` : 'Mulus & Lancar! ✨'}</h2>
-            <p className="hsk1-victory-sub">
-              Kombo terbaik: <strong>{bestCombo}×</strong> · Total <strong>+{xpGain} XP</strong>
-            </p>
-            {node === 'bos' && bossForecast.length > 0 && (
-              <div className="hsk1-forecast-grid">
-                {bossForecast.map((f) => (
-                  <div key={f.zh} className="hsk1-forecast-chip">
-                    <strong lang="zh-CN">{f.zh}</strong>
-                    <span>{f.nextLabel}</span>
+          (() => {
+            const unitSceneMatch =
+              findScenesForWords(
+                unit.words.map((w) => w.zh),
+                'renita',
+              )[0] ?? {
+                scene: SCENES_BY_ID[unit.unit % 2 === 1 ? 'harian-kopi' : 'ngobrol-pamit'],
+                matchedWords: [],
+              }
+            return (
+              <div className="hsk1-stage-card hsk1-victory-card">
+                <img className="hsk1-victory-art" src={champion.src} alt={champion.trainerTitle} />
+                <div className="hsk1-kicker-jade">
+                  {node === 'bos' ? `Unit ${unit.unit} Selesai` : `${HSK1_NODE_META[node].label} Selesai`}
+                </div>
+                <h2>{node === 'bos' ? `Skor ${bossScorePct}% · Keren, ${champion.memberName}` : 'Mulus dan lancar'}</h2>
+                <p className="hsk1-victory-sub">
+                  Kombo terbaik: <strong>{bestCombo}×</strong> · Total <strong>+{xpGain} XP</strong>
+                </p>
+                {node === 'bos' && bossForecast.length > 0 && (
+                  <div className="hsk1-forecast-grid">
+                    {bossForecast.map((f) => (
+                      <div key={f.zh} className="hsk1-forecast-chip">
+                        <strong lang="zh-CN">{f.zh}</strong>
+                        <span>{f.nextLabel}</span>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
+                {unitSceneMatch?.scene && onOpenScene && (
+                  <div style={{ width: '100%', textAlign: 'left', marginTop: 8 }}>
+                    <SceneBridgeCard
+                      scene={unitSceneMatch.scene}
+                      matchedWords={unitSceneMatch.matchedWords}
+                      buttonLabel="Coba di situasi nyata"
+                      pinyinFirst
+                      onOpenScene={onOpenScene}
+                    />
+                  </div>
+                )}
+                <div className="hsk1-victory-actions">
+                  {nextNodeId ? (
+                    <button
+                      type="button"
+                      className="hsk1-btn-3d-jade"
+                      onClick={() => {
+                        playStart()
+                        enterNode(nextNodeId)
+                      }}
+                    >
+                      Lanjut: {HSK1_NODE_META[nextNodeId].label} ›
+                    </button>
+                  ) : unit.unit < HSK1_UNITS.length ? (
+                    <button type="button" className="hsk1-btn-3d-jade" onClick={onClose}>
+                      Buka Unit {unit.unit + 1} di Peta ›
+                    </button>
+                  ) : null}
+                  <button type="button" className="hsk1-btn-soft" onClick={onClose}>
+                    Kembali ke Beranda
+                  </button>
+                </div>
               </div>
-            )}
-            <div className="hsk1-victory-actions">
-              {nextNodeId ? (
-                <button
-                  type="button"
-                  className="hsk1-btn-3d-jade"
-                  onClick={() => {
-                    playStart()
-                    enterNode(nextNodeId)
-                  }}
-                >
-                  {HSK1_NODE_META[nextNodeId].emoji} Lanjut: {HSK1_NODE_META[nextNodeId].label} ›
-                </button>
-              ) : unit.unit < HSK1_UNITS.length ? (
-                <button type="button" className="hsk1-btn-3d-jade" onClick={onClose}>
-                  Buka Unit {unit.unit + 1} di Peta ›
-                </button>
-              ) : null}
-              <button type="button" className="hsk1-btn-soft" onClick={onClose}>
-                Kembali ke Beranda
-              </button>
-            </div>
-          </div>
+            )
+          })()
         ) : node === 'kenali' ? (
           (() => {
             const step = kenaliDeck[stepIdx]
@@ -2292,7 +2324,13 @@ export function Hsk1SessionOverlay({
  * 4. Hsk1RecallOverlay — FSRS-6 Spaced Repetition Due-Word Active Recall
  * ============================================================================ */
 
-export function Hsk1RecallOverlay({ onClose }: { onClose: () => void }) {
+export function Hsk1RecallOverlay({
+  onOpenScene,
+  onClose,
+}: {
+  onOpenScene?: (sceneId: string) => void
+  onClose: () => void
+}) {
   const s = useStore()
   const champion = useChampionArt()
   const [progress] = useState(readHsk1Progress)
@@ -2311,6 +2349,8 @@ export function Hsk1RecallOverlay({ onClose }: { onClose: () => void }) {
   )
   const [idx, setIdx] = useState(0)
   const [pickedZh, setPickedZh] = useState<string | null>(null)
+  const [typedInput, setTypedInput] = useState('')
+  const [activeFeedback, setActiveFeedback] = useState<{ status: 'exact' | 'almost' | 'far'; text: string } | null>(null)
   const [hintTier, setHintTier] = useState<0 | 1 | 2>(0)
   const [combo, setCombo] = useState(0)
   const [xpGain, setXpGain] = useState(0)
@@ -2320,8 +2360,17 @@ export function Hsk1RecallOverlay({ onClose }: { onClose: () => void }) {
   const [postExampleOpen, setPostExampleOpen] = useState(false)
   const [postMemoryOpen, setPostMemoryOpen] = useState(false)
   const [done, setDone] = useState(false)
+  const speechSupported = useMemo(() => canRecognizeMandarin(), [])
+  const [recSnap, setRecSnap] = useState<RecognitionSnapshot>({ status: 'idle', interim: '', error: '' })
+  const recRef = useRef<ReturnType<typeof createMandarinRecognition> | null>(null)
 
-  useEffect(() => () => stopSpeech(), [])
+  useEffect(
+    () => () => {
+      stopSpeech()
+      recRef.current?.dispose()
+    },
+    [],
+  )
 
   const cur = deck[idx]
   // Delay post-answer pronunciation slightly so correct/wrong chimes never overlap speech onset.
@@ -2334,11 +2383,16 @@ export function Hsk1RecallOverlay({ onClose }: { onClose: () => void }) {
     return [cur.word, ...picks].sort((a, b) => a.zh.localeCompare(b.zh))
   }, [cur])
 
-  function handleAnswer(opt: Hsk1Word) {
+  function commitRecallOutcome(
+    selectedZh: string,
+    right: boolean,
+    ratingOverride?: Rating,
+    feedbackNote?: { status: 'exact' | 'almost' | 'far'; text: string } | null,
+  ) {
     if (!cur || pickedZh !== null) return
-    setPickedZh(opt.zh)
-    const right = opt.zh === cur.word.zh
-    const rating: Rating = right ? (hintTier > 0 ? 'hard' : combo >= 3 ? 'easy' : 'good') : 'again'
+    setPickedZh(selectedZh)
+    setActiveFeedback(feedbackNote ?? null)
+    const rating: Rating = ratingOverride ?? (right ? (hintTier > 0 ? 'hard' : combo >= 3 ? 'easy' : 'good') : 'again')
 
     const unitOwner = HSK1_UNITS.find((u) => u.words.some((w) => w.zh === cur.word.zh))?.unit ?? 1
     const res = reviewHsk1Card(srsCardsDraft, cur.word.zh, unitOwner, rating, Date.now())
@@ -2368,9 +2422,73 @@ export function Hsk1RecallOverlay({ onClose }: { onClose: () => void }) {
     }
   }
 
+  function handleAnswer(opt: Hsk1Word) {
+    if (!cur || pickedZh !== null) return
+    commitRecallOutcome(opt.zh, opt.zh === cur.word.zh)
+  }
+
+  function submitGentleActive(raw: string, method: 'typed' | 'voice' = 'typed') {
+    if (!cur || pickedZh !== null) return
+    const clean = raw.trim()
+    if (!clean) return
+    const evalRes = evaluateRecallAttempt({
+      input: clean,
+      word: {
+        zh: cur.word.zh,
+        pinyin: cur.word.pinyin,
+        en: cur.word.meaningId,
+        id: cur.word.meaningId,
+      },
+      mode: 'reading',
+      hintsUsed: hintTier,
+      inputMethod: method,
+    })
+    // Beginner-friendly: toneless pinyin (score >= 75) counts as passed gently!
+    const passed = evalRes.score >= 75
+    const status = evalRes.zone === 'exact' ? 'exact' : passed ? 'almost' : 'far'
+    const rating: Rating = evalRes.zone === 'exact' ? (hintTier > 0 ? 'hard' : 'good') : passed ? 'good' : 'again'
+    commitRecallOutcome(
+      passed ? cur.word.zh : clean,
+      passed,
+      rating,
+      {
+        status,
+        text:
+          evalRes.zone === 'exact'
+            ? 'Tepat sekali.'
+            : passed
+              ? `Bagus · nadanya ${cur.word.pinyin}`
+              : evalRes.reason,
+      },
+    )
+  }
+
+  function toggleVoiceRecall() {
+    if (!cur || pickedZh !== null) return
+    if (recSnap.status === 'listening' || recSnap.status === 'starting') {
+      recRef.current?.stop()
+      return
+    }
+    stopSpeech()
+    if (!recRef.current) {
+      recRef.current = createMandarinRecognition({
+        language: 'id',
+        onState: (snap) => setRecSnap(snap),
+        onFinal: (transcript) => {
+          setTypedInput(transcript)
+          submitGentleActive(transcript, 'voice')
+        },
+      })
+    }
+    recRef.current.start()
+  }
+
   function advanceRecall() {
     stopSpeech()
+    recRef.current?.stop()
     setPickedZh(null)
+    setTypedInput('')
+    setActiveFeedback(null)
     setHintTier(0)
     setLastIntervalBadge(null)
     setPostExampleOpen(false)
@@ -2405,13 +2523,24 @@ export function Hsk1RecallOverlay({ onClose }: { onClose: () => void }) {
   const pct = done ? 100 : Math.round(((idx + 1) / Math.max(1, deck.length)) * 100)
   const clozeSentence = cur ? cur.word.exampleZh.replace(cur.word.zh, ' [ ____ ] ') : ''
   const decomp = cur ? decomposeHsk1Word(cur.word) : null
+  const curCard = cur ? srsCardsDraft[cur.word.zh] : undefined
+  const curGrad = graduationStatus(curCard)
+  const filledDots = Math.min(SAFE_STREAK_TARGET, curGrad.streak)
+  const recallSceneMatch = useMemo(
+    () =>
+      findScenesForWords(Object.keys(reviews), 'renita')[0] ?? {
+        scene: SCENES_BY_ID['harian-kopi'],
+        matchedWords: [],
+      },
+    [reviews],
+  )
 
   return (
     <div
       className="hsk1-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="HSK 1 Recall Terjadwal"
+      aria-label={`HSK 1 Recall · ${champion.memberName}`}
       onPointerDown={() => unlockSpeech()}
     >
       <header className="hsk1-session-topbar">
@@ -2424,37 +2553,60 @@ export function Hsk1RecallOverlay({ onClose }: { onClose: () => void }) {
           <i style={{ width: `${pct}%` }} />
         </div>
         <div className="hsk1-hud-badges">
-          {combo >= 2 && <span className="hsk1-combo-pill">🔥 {combo}×</span>}
-          <span className="hsk1-xp-pill">+{xpGain} XP</span>
-          <MemberBadge compact />
+          {!done && cur && (
+            <span className="hsk1-xp-pill">
+              {idx + 1}/{deck.length}
+            </span>
+          )}
         </div>
       </header>
+      <AudioNoticeInline />
 
       <main className="hsk1-stage-body">
         {done ? (
           <div className="hsk1-stage-card hsk1-victory-card">
             <img className="hsk1-victory-art" src={champion.src} alt={champion.trainerTitle} />
-            <div className="hsk1-kicker-jade">FSRS-6 RECALL SELESAI!</div>
-            <h2>Ingatanmu Makin Tajam! 🧠✨</h2>
+            <div className="hsk1-kicker-jade">Ingatan Selesai</div>
+            <h2>Ingatanmu makin kuat</h2>
             <p className="hsk1-victory-sub">
-              <strong>{Object.keys(reviews).length} kata</strong> baru saja dijadwalkan ulang otomatis berdasarkan
-              kekuatan memori aslimu (+{Math.max(20, xpGain)} XP).
+              <strong>{Object.keys(reviews).length} kata</strong> sudah dijadwalkan ulang otomatis (+{Math.max(20, xpGain)} XP).
             </p>
+            {recallSceneMatch?.scene && onOpenScene && (
+              <div style={{ width: '100%', textAlign: 'left', marginTop: 8 }}>
+                <SceneBridgeCard
+                  scene={recallSceneMatch.scene}
+                  matchedWords={recallSceneMatch.matchedWords}
+                  buttonLabel="Coba di situasi nyata"
+                  pinyinFirst
+                  onOpenScene={onOpenScene}
+                />
+              </div>
+            )}
             <div className="hsk1-victory-actions">
               <button type="button" className="hsk1-btn-3d-jade" onClick={onClose}>
-                Selesai & Cek Beranda ›
+                Selesai ›
               </button>
             </div>
           </div>
         ) : cur ? (
           <div key={`${cur.id}-${idx}`} className="hsk1-stage-card">
-            <span className="hsk1-step-tag">
-              {cur.retry
-                ? '🔁 ULANG LAGI · KUNCI MEMORI'
-                : cur.kind === 'cloze'
-                  ? `🧩 LENGKAPI KALIMAT (${idx + 1}/${deck.length})`
-                  : `🧠 SEGARKAN INGATAN (${idx + 1}/${deck.length})`}
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span className="hsk1-step-tag">
+                {cur.retry
+                  ? 'Ulangi lagi'
+                  : cur.kind === 'cloze'
+                    ? 'Lengkapi kalimat'
+                    : 'Segarkan ingatan'}
+              </span>
+              <span className="calm-memory-line" style={{ margin: 0 }}>
+                <span className="calm-memory-dots" aria-hidden="true">
+                  {[0, 1, 2].map((d) => (
+                    <i key={d} className={d < filledDots ? 'is-on' : ''} />
+                  ))}
+                </span>
+                <span>{curGrad.isSafe ? 'Aman' : `${filledDots}/3`}</span>
+              </span>
+            </div>
 
             {cur.kind === 'cloze' ? (
               <>
@@ -2467,55 +2619,94 @@ export function Hsk1RecallOverlay({ onClose }: { onClose: () => void }) {
                 <button
                   type="button"
                   className="hsk1-mini-pill"
-                  style={{ alignSelf: 'flex-start' }}
+                  style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 5 }}
                   onClick={() => speakSlow(cur.word.exampleZh)}
                 >
-                  🐢 Dengar Kalimat
+                  <VolumeIcon size={14} />
+                  <span>Dengar kalimat</span>
                 </button>
               </>
             ) : (
               <div className="hsk1-hero-meaning" style={{ textAlign: 'left' }}>
-                "{cur.word.meaningId}"
+                {cur.word.meaningId}
               </div>
+            )}
+
+            {pickedZh === null && (
+              <form
+                className="hsk1-gentle-input-row"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  submitGentleActive(typedInput, 'typed')
+                }}
+              >
+                <input
+                  type="text"
+                  value={typedInput}
+                  onChange={(e) => setTypedInput(e.target.value)}
+                  placeholder="Ketik pinyin (tanpa nada) atau pilih"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                />
+                {speechSupported && (
+                  <button
+                    type="button"
+                    className={`hsk1-gentle-icon-btn${recSnap.status === 'listening' ? ' is-listening' : ''}`}
+                    aria-label="Ucapkan Mandarin"
+                    onClick={toggleVoiceRecall}
+                  >
+                    <MicIcon size={17} />
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="hsk1-gentle-check-btn"
+                  disabled={!typedInput.trim()}
+                  aria-label="Cek jawaban"
+                >
+                  <CheckIcon size={17} />
+                </button>
+              </form>
             )}
 
             {hintTier === 0 && pickedZh === null && (
               <button
                 type="button"
-                className="hsk1-mini-pill"
+                className="scene-text-link"
                 style={{ alignSelf: 'flex-start' }}
                 onClick={() => {
                   playHint()
                   setHintTier(1)
                 }}
               >
-                💡 Petunjuk 1: Cerita Akar Kata
+                Petunjuk: akar kata
               </button>
             )}
             {hintTier >= 1 && (
               <div className="hsk1-tip-box">
-                <strong>Akar Kata:</strong>{' '}
+                <strong>Akar kata:</strong>{' '}
                 {maskHsk1Hint(
-                  `${decomp?.characters[0]?.parts.map((p) => `${p.emoji} ${p.meaningId}`).join(' + ') ?? ''} — ${cur.word.literalTip}`,
+                  `${decomp?.characters[0]?.parts.map((p) => p.meaningId).join(' + ') ?? ''} — ${cur.word.literalTip}`,
                   cur.word,
                 )}
                 {hintTier === 1 && pickedZh === null && (
                   <div style={{ marginTop: 6 }}>
                     <button
                       type="button"
-                      className="hsk1-mini-pill"
+                      className="scene-text-link"
                       onClick={() => {
                         playHint()
                         setHintTier(2)
                         void speak(cur.word.zh)
                       }}
                     >
-                      🔊 Petunjuk 2: Dengar & Pinyin
+                      Dengar & lihat pinyin
                     </button>
                   </div>
                 )}
                 {hintTier >= 2 && (
-                  <div style={{ marginTop: 4, fontWeight: 800, color: '#be185d' }}>Pinyin: {cur.word.pinyin}</div>
+                  <div style={{ marginTop: 4, fontWeight: 700, color: '#be185d' }}>Pinyin: {cur.word.pinyin}</div>
                 )}
               </div>
             )}
@@ -2547,41 +2738,59 @@ export function Hsk1RecallOverlay({ onClose }: { onClose: () => void }) {
             </div>
 
             {pickedZh !== null && (
-              <div style={{ display: 'grid', gap: 8 }}>
+              <div style={{ display: 'grid', gap: 10 }}>
+                {activeFeedback && (
+                  <p className="calm-prox-note" data-zone={activeFeedback.status} role="status">
+                    {activeFeedback.text}
+                  </p>
+                )}
                 <div className="hsk1-tip-box reveal-fade-in" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                   <span>
-                    <strong lang="zh-CN">{cur.word.zh}</strong> ({cur.word.pinyin}) = {cur.word.meaningId}
+                    <strong lang="zh-CN">{cur.word.zh}</strong> · {cur.word.pinyin} — {cur.word.meaningId}
                   </span>
                   <button
                     type="button"
                     className="hsk1-mini-pill"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                     onClick={() => speakNormal(cur.word.zh)}
                   >
-                    🔊 Dengar
+                    <VolumeIcon size={14} />
+                    <span>Dengar</span>
                   </button>
                 </div>
-                <div className="hsk1-reveal-row" style={{ justifyContent: 'flex-start' }}>
+                <p className="calm-memory-line" style={{ margin: 0 }}>
+                  <span className="calm-memory-dots" aria-hidden="true">
+                    {[0, 1, 2].map((d) => (
+                      <i key={d} className={d < filledDots ? 'is-on' : ''} />
+                    ))}
+                  </span>
+                  <span>
+                    {curGrad.isSafe ? 'Aman di ingatan' : `${filledDots}/${SAFE_STREAK_TARGET} menuju Aman`}
+                    {lastIntervalBadge ? ` · ulang ${lastIntervalBadge}` : ''}
+                  </span>
+                </p>
+                <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
                   <button
                     type="button"
-                    className="hsk1-reveal-chip"
+                    className="scene-text-link"
                     aria-expanded={postExampleOpen}
                     onClick={() => {
                       playReveal()
                       setPostExampleOpen((v) => !v)
                     }}
                   >
-                    📖 {postExampleOpen ? 'Tutup kalimat ▴' : 'Contoh & arti kalimat ▾'}
+                    {postExampleOpen ? 'Tutup contoh' : 'Contoh kalimat'}
                   </button>
                   <button
                     type="button"
-                    className="hsk1-reveal-chip"
+                    className="scene-text-link"
                     aria-expanded={postMemoryOpen}
                     onClick={() => {
                       playReveal()
                       setPostMemoryOpen((v) => !v)
                     }}
                   >
-                    🧩 {postMemoryOpen ? 'Tutup info memori ▴' : 'Akar kata & jadwal FSRS ▾'}
+                    {postMemoryOpen ? 'Tutup akar kata' : 'Akar kata'}
                   </button>
                 </div>
                 {postExampleOpen && (
@@ -2595,13 +2804,8 @@ export function Hsk1RecallOverlay({ onClose }: { onClose: () => void }) {
                   <div className="hsk1-analogy-box reveal-fade-in">
                     <div>
                       <strong>Akar aksara:</strong>{' '}
-                      {decomp?.characters[0]?.parts.map((p) => `${p.emoji} ${p.meaningId}`).join(' + ') || cur.word.literalTip}
+                      {decomp?.characters[0]?.parts.map((p) => p.meaningId).join(' + ') || cur.word.literalTip}
                     </div>
-                    {lastIntervalBadge && (
-                      <div style={{ marginTop: 4, fontWeight: 800, color: '#be185d' }}>
-                        📅 Dijadwalkan ulang: {lastIntervalBadge}
-                      </div>
-                    )}
                   </div>
                 )}
               </div>
@@ -2610,10 +2814,10 @@ export function Hsk1RecallOverlay({ onClose }: { onClose: () => void }) {
         ) : (
           <div className="hsk1-stage-card hsk1-victory-card">
             <img className="hsk1-victory-art" src={champion.src} alt={champion.trainerTitle} />
-            <div className="hsk1-kicker-jade">BELUM ADA KARTU JATUH TEMPO</div>
-            <h2>Semua kosakata aman tersimpan!</h2>
+            <div className="hsk1-kicker-jade">Belum ada kartu jatuh tempo</div>
+            <h2>Semua kosakata aman tersimpan</h2>
             <p className="hsk1-victory-sub">
-              Selesaikan dulu minimal 1 unit di peta HSK 1 agar FSRS-6 mulai menjadwalkan ulasan ingatanmu.
+              Selesaikan minimal 1 unit di peta HSK 1 agar jadwal ulasan ingatanmu mulai berjalan.
             </p>
             <div className="hsk1-victory-actions">
               <button type="button" className="hsk1-btn-3d-jade" onClick={onClose}>
@@ -2632,7 +2836,7 @@ export function Hsk1RecallOverlay({ onClose }: { onClose: () => void }) {
             disabled={pickedZh === null}
             onClick={advanceRecall}
           >
-            {idx + 1 < deck.length ? 'Lanjut ›' : 'Selesai Recall ✓'}
+            {idx + 1 < deck.length ? 'Lanjut' : 'Selesai'}
           </button>
         </footer>
       )}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CloseIcon } from '../components/Icons'
-import { MemberBadge } from '../components/MemberBadge'
+import { AudioNoticeInline } from '../components/AudioStatus'
+import { BoltIcon, CloseIcon } from '../components/Icons'
 import { StudyMusic } from '../components/StudyMusic'
 import {
   ALL_SCENES,
@@ -53,31 +53,30 @@ export function SceneHub({
           <button type="button" className="focus-icon" aria-label="Tutup adegan" onClick={onClose}>
             <CloseIcon size={20} />
           </button>
-          <StudyMusic compact />
         </div>
         <span className="scene-head-title">Adegan Nyata</span>
         <div className="scene-head-right">
-          <MemberBadge compact />
+          <StudyMusic compact />
         </div>
       </header>
+      <AudioNoticeInline />
 
       <main className="scene-body">
-        <div className="scene-card" style={{ padding: 14 }}>
-          <div className="scene-meta-row">
-            <div>
-              <strong style={{ fontSize: 16 }}>
-                {progress.completedScenes.length}/{ALL_SCENES.length} Adegan
-              </strong>
-              <div className="scene-turn-id">
-                {activeId === 'renita'
-                  ? 'Mode Audio & Ucap Dulu'
-                  : 'Frasa hidup + kunci kata HSK 4'}
-              </div>
+        <div className="scene-meta-row">
+          <div>
+            <strong style={{ fontSize: 16 }}>
+              {progress.completedScenes.length}/{ALL_SCENES.length} selesai
+            </strong>
+            <div className="scene-turn-id">
+              {activeId === 'renita'
+                ? 'Dengar & ucap dulu, Hanzi menyusul'
+                : 'Frasa sehari-hari terhubung ke HSK 4'}
             </div>
-            <button type="button" className="home-scene-cta" onClick={onStartReflex}>
-              ⚡ Refleks 60d
-            </button>
           </div>
+          <button type="button" className="home-scene-soft-btn" onClick={onStartReflex}>
+            <BoltIcon size={15} />
+            <span>Refleks 60 dtk</span>
+          </button>
         </div>
 
         <div className="scene-filter-row" role="tablist" aria-label="Filter arena">
@@ -99,12 +98,12 @@ export function SceneHub({
               className={`scene-filter-pill${arenaFilter === a.id ? ' is-on' : ''}`}
               onClick={() => setArenaFilter(a.id)}
             >
-              {a.icon} {a.label}
+              {a.label}
             </button>
           ))}
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="scene-hub-list">
           {scenes.map((scene) => {
             const arena = ARENA_BY_ID[scene.arena]
             const isDone = doneSet.has(scene.id)
@@ -113,17 +112,15 @@ export function SceneHub({
               <button
                 key={scene.id}
                 type="button"
-                className="scene-list-card"
+                className="scene-list-row"
                 onClick={() => onSelectScene(scene)}
               >
                 <div className="scene-list-top">
-                  <span className="scene-arena-chip">
-                    {arena.icon} {arena.label}
-                  </span>
+                  <span className="scene-kicker">{arena.label}</span>
                   {isDone ? (
-                    <span className="scene-done-pill">✓ {best ? `${best}%` : 'Selesai'}</span>
+                    <span className="scene-done-tag">Selesai{best ? ` · ${best}%` : ''}</span>
                   ) : (
-                    <span className="scene-hsk-chip">{sceneWordBadge(scene, activeId)}</span>
+                    <span className="scene-meta-muted">{sceneWordBadge(scene, activeId)}</span>
                   )}
                 </div>
                 <span className="scene-list-title">{scene.title}</span>

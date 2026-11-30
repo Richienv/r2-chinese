@@ -28,8 +28,11 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #26
 .study-music{position:relative;left:auto;bottom:auto;max-width:none;box-shadow:none;backdrop-filter:none;margin-bottom:18px;padding:12px 16px;justify-content:space-between;background:#e4ede7;border:1px solid #d3e1dc}
 .study-music[data-lifted=true]{display:none}.study-music-volume input{width:100px}
 .audio-source{display:block;font-size:9px;font-weight:450;line-height:1.7;opacity:.75}
-.audio-status{position:fixed;z-index:150;left:50%;top:calc(env(safe-area-inset-top,0px) + 70px);transform:translateX(-50%);width:min(400px,calc(100vw - 32px));display:flex;align-items:center;gap:8px;padding:12px 16px;background:#f6f9f4;color:#21464c;border:1px solid #b3cbc4;border-radius:14px;box-shadow:0 8px 24px #13374625;font-size:11px;line-height:1.6}
-.audio-status button{flex:none;min-width:32px;min-height:36px;font-size:11px;color:#23545d}
+.audio-status{position:fixed;z-index:150;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 78px);transform:translateX(-50%);width:min(380px,calc(100vw - 32px));display:flex;align-items:center;gap:8px;padding:9px 14px;background:#f6f9f4;color:#21464c;border:1px solid #c9dcd6;border-radius:12px;box-shadow:0 6px 18px #13374618;font-size:12px;line-height:1.4}
+.audio-status button,.audio-inline-bar button{flex:none;background:none;border:0;padding:4px 8px;min-height:28px;font-size:12px;font-weight:700;color:var(--accent,#0f766e);cursor:pointer;border-radius:8px}
+.audio-inline-bar{display:flex;align-items:center;gap:8px;padding:6px 16px;background:rgba(15,118,110,0.06);border-bottom:1px solid var(--line);color:var(--muted);font-size:12px;line-height:1.35;flex-shrink:0}
+.audio-inline-msg{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.audio-inline-dismiss{color:var(--muted)!important;padding:4px 6px!important}
 .storage-blocker{position:fixed;z-index:1000;inset:0;background:#173e4ced;display:grid;place-items:center;padding:24px;color:white}
 .storage-blocker>div{max-width:420px;line-height:1.8}.storage-blocker h2{font-size:24px;font-weight:500}.storage-blocker button{display:block;margin-top:16px;min-height:48px;border-radius:24px;padding:12px 22px;background:white;color:#204b54}
 @media(prefers-reduced-motion:reduce){.app>.overlay,.app[data-closing=true]>.overlay{animation:none}.memory-horizon-actions button{transition:none}.memory-horizon-actions button:active{transform:none}html{scroll-behavior:auto}}

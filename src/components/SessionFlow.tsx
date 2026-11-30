@@ -6,8 +6,11 @@ import { Flame } from './Flame'
 import { MasteryTracker } from './MasteryTracker'
 import { useMomentum } from './Momentum'
 import { CountUp, GoalRing } from './TodayHud'
+import { SceneBridgeCard } from './SceneBridgeCard'
+import { findScenesForWords } from '../data/scenes/index.ts'
 import '../styles/compact-session.css'
 import '../styles/duo.css'
+import '../styles/scenes.css'
 
 /** Learn → Practise → Done, with the position inside the current stage. */
 export function SessionProgress({ kind, n, of }: { kind: string; n?: number; of?: number }) {
@@ -19,10 +22,19 @@ export function SessionProgress({ kind, n, of }: { kind: string; n?: number; of?
  * The end of a sitting is the peak: what was earned, how clean it was, the streak
  * and today's ring, then the words. The details stay one tap away.
  */
-export function SessionSummary({ title, words }: { title: string; words: string[] }) {
+export function SessionSummary({
+  title,
+  words,
+  onOpenScene,
+}: {
+  title: string
+  words: string[]
+  onOpenScene?: (sceneId: string) => void
+}) {
   const store = useStore()
   const momentum = useMomentum()
   const [burst, setBurst] = useState(0)
+  const linkedSceneMatch = findScenesForWords(words, 'richie')[0] ?? null
   useEffect(() => {
     const timer = window.setTimeout(() => setBurst(1), 260)
     return () => window.clearTimeout(timer)
@@ -76,6 +88,15 @@ export function SessionSummary({ title, words }: { title: string; words: string[
           <div className="session-word-trail duo-victory-words" lang="zh-CN">{words.map((word, i) => <span key={word} style={{ ['--i' as string]: i }}>{word}</span>)}</div>
           <details className="session-summary-details"><summary>{t('Word progress')}</summary><MasteryTracker words={words} /></details>
         </>
+      )}
+      {linkedSceneMatch && (
+        <div style={{ width: '100%', textAlign: 'left', marginTop: 14 }}>
+          <SceneBridgeCard
+            scene={linkedSceneMatch.scene}
+            matchedWords={linkedSceneMatch.matchedWords}
+            onOpenScene={onOpenScene}
+          />
+        </div>
       )}
     </section>
   )

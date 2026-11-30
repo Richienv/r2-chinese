@@ -3,7 +3,7 @@ import { lazy, Suspense } from 'react'
 import { MemoryHorizon } from '../components/MemoryHorizon'
 import { TodayHud } from '../components/TodayHud'
 import { CourseBack, CourseGate, LanguageChip } from '../components/CourseChooser'
-import { AwardIcon, HelpCircleIcon, PencilIcon, RefreshIcon, UsersIcon } from '../components/Icons'
+import { AwardIcon, BoltIcon, HelpCircleIcon, PencilIcon, RefreshIcon } from '../components/Icons'
 import { COURSE_META, useCourse } from '../lib/course'
 import { t } from '../lib/i18n'
 import { lessons, teachableVocab } from '../lib/content'
@@ -215,7 +215,7 @@ export function Home({
         <section className="home-scene-card" aria-label="Adegan Nyata">
           <div className="home-scene-top">
             <span className="home-scene-kicker">
-              {nextSceneArena.icon} Adegan Nyata · {sceneWordBadge(nextScene, activeId)}
+              Adegan Nyata · {nextSceneArena.label} · {sceneWordBadge(nextScene, activeId)}
             </span>
             {onOpenSceneHub && (
               <button type="button" className="scene-text-link" onClick={onOpenSceneHub}>
@@ -227,13 +227,14 @@ export function Home({
           <p className="home-scene-sub">{nextScene.situation}</p>
           <div className="home-scene-actions">
             {onOpenScene && (
-              <button type="button" className="home-scene-cta" onClick={() => onOpenScene(nextScene.id)}>
-                Mulai Adegan
+              <button type="button" className="home-scene-soft-btn" onClick={() => onOpenScene(nextScene.id)}>
+                Mulai adegan
               </button>
             )}
             {onOpenReflex && (
-              <button type="button" className="home-scene-reflex-btn" onClick={onOpenReflex}>
-                ⚡ Refleks 60d
+              <button type="button" className="home-scene-outline-btn" onClick={onOpenReflex}>
+                <BoltIcon size={14} />
+                <span>Refleks 60 dtk</span>
               </button>
             )}
           </div>
@@ -300,17 +301,6 @@ export function Home({
             <span>8 Goresan</span>
           </button>
         )}
-        <button
-          type="button"
-          className="home-quiet-pill"
-          onClick={() => {
-            if (onOpenCouple) onOpenCouple('ping')
-            else setCoupleSheetOpen(true)
-          }}
-        >
-          <UsersIcon size={15} />
-          <span>Ruang Berdua</span>
-        </button>
       </div>
       <Suspense fallback={null}>
         {course === 'jiayin' ? (

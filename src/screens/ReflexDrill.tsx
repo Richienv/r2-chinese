@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CloseIcon } from '../components/Icons'
-import { MemberBadge } from '../components/MemberBadge'
+import { AudioNoticeInline } from '../components/AudioStatus'
+import { CloseIcon, MicIcon, VolumeIcon } from '../components/Icons'
 import { StudyMusic } from '../components/StudyMusic'
 import { ARENA_BY_ID, type ReflexRound } from '../data/scenes/index.ts'
 import { useCoupleProfile } from '../lib/coupleProfile'
@@ -29,16 +29,6 @@ interface RoundOutcome {
   evalRes: SceneEvalResult
   responseSec: number
   timedOut: boolean
-}
-
-function MicSvg({ size = 28 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="9" y="2.5" width="6" height="11" rx="3" />
-      <path d="M5 10.5a7 7 0 0 0 14 0" />
-      <path d="M12 17.5v4M8.5 21.5h7" />
-    </svg>
-  )
 }
 
 export function ReflexDrill({
@@ -210,38 +200,37 @@ export function ReflexDrill({
           <button type="button" className="focus-icon" aria-label="Tutup refleks" onClick={onClose}>
             <CloseIcon size={20} />
           </button>
-          <StudyMusic compact />
         </div>
-        <span className="scene-head-title">⚡ Refleks 60d</span>
+        <span className="scene-head-title">Refleks 60 Detik</span>
         <div className="scene-head-right">
-          <MemberBadge compact />
           {!done && (
             <span className="focus-count">
               {index + 1}/{rounds.length}
             </span>
           )}
+          <StudyMusic compact />
         </div>
       </header>
+      <AudioNoticeInline />
 
       <main className="scene-body">
         {!done && current ? (
-          <section className="scene-card">
+          <section className="scene-section">
             <div className="scene-meta-row">
-              <span className="scene-arena-chip">
-                {ARENA_BY_ID[current.scene.arena].icon} {ARENA_BY_ID[current.scene.arena].label}
-              </span>
+              <span className="scene-kicker">{ARENA_BY_ID[current.scene.arena].label}</span>
               <button
                 type="button"
                 className="scene-mini-audio-btn"
                 onClick={() => void speak(current.cue.partnerZh, { voice: 'zh-CN-YunxiNeural', rate: 0 })}
               >
-                🔊 Dengar lagi
+                <VolumeIcon size={14} />
+                <span>Dengar lagi</span>
               </button>
             </div>
 
             <div>
               <div className="reflex-timer-label">
-                <span>{timedOut ? '⏱️ Refleks lewat — tetap jawab!' : '⏱️ Jawab spontan'}</span>
+                <span>{timedOut ? 'Waktu lewat — tetap jawab' : 'Jawab spontan'}</span>
                 <span>{(remainingMs / 1000).toFixed(1)} dtk</span>
               </div>
               <div className="reflex-timer-track" style={{ marginTop: 6 }}>
@@ -269,23 +258,23 @@ export function ReflexDrill({
                     aria-label="Jawab pakai suara"
                     onClick={toggleMic}
                   >
-                    <MicSvg size={30} />
+                    <MicIcon size={28} />
                   </button>
                   <span className="scene-mic-caption">
                     {recSnap.status === 'listening'
                       ? recSnap.interim || 'Mendengarkan…'
                       : speechSupported
-                        ? 'Tap & langsung balas pakai Mandarin'
+                        ? 'Ketuk dan langsung balas pakai Mandarin'
                         : 'Ketik cepat di bawah'}
                   </span>
                 </div>
 
                 <div className="scene-peek-row">
                   <button type="button" className="scene-text-link" onClick={revealModel}>
-                    Belum sempat → Lihat jawaban
+                    Lihat jawaban
                   </button>
                   <button type="button" className="scene-text-link" onClick={() => setShowType((v) => !v)}>
-                    {showType ? 'Tutup ketik' : '⌨️ Ketik cepat'}
+                    {showType ? 'Tutup ketik' : 'Ketik cepat'}
                   </button>
                 </div>
 
@@ -317,19 +306,14 @@ export function ReflexDrill({
                 <div className="scene-eval-top">
                   <span className="scene-eval-score">
                     {currentEval.zone === 'exact'
-                      ? '🟢 Spontan & Natural!'
+                      ? 'Spontan & natural'
                       : currentEval.zone === 'almost'
-                        ? '🟡 Dikit lagi'
-                        : '🔴 Perlu dilatih'}
+                        ? 'Dikit lagi'
+                        : 'Perlu dilatih'}
                   </span>
-                  <span className="scene-eval-score">
-                    {currentEval.score}% · {currentSec.toFixed(1)} dtk
-                  </span>
+                  <span className="scene-meta-muted">{currentSec.toFixed(1)} dtk</span>
                 </div>
-                <div className="scene-eval-bar">
-                  <i style={{ width: `${Math.max(8, currentEval.score)}%` }} />
-                </div>
-                <span style={{ fontSize: 13, fontWeight: 600 }}>{currentEval.reason}</span>
+                <span style={{ fontSize: 13.5, fontWeight: 500 }}>{currentEval.reason}</span>
 
                 <div className="scene-model-answer">
                   <div>
@@ -341,25 +325,24 @@ export function ReflexDrill({
                   <button
                     type="button"
                     className="scene-mini-audio-btn"
+                    aria-label="Dengar jawaban"
                     onClick={() => void speak(current.cue.targetZh, { voice: 'zh-CN-XiaoxiaoNeural' })}
                   >
-                    🔊
+                    <VolumeIcon size={15} />
                   </button>
                 </div>
               </div>
             )}
           </section>
         ) : (
-          <section className="scene-card" aria-label="Hasil Refleks 60 Detik">
-            <div className="scene-meta-row">
-              <span className="scene-done-pill">⚡ 5 Ronde Selesai</span>
-            </div>
-            <h1 className="scene-title">Rapor Refleks Spontan</h1>
+          <section className="scene-section" aria-label="Hasil Refleks 60 Detik">
+            <span className="scene-kicker">5 ronde selesai</span>
+            <h1 className="scene-title">Rapor Refleks</h1>
 
             <div className="reflex-stats-grid">
               <div className="reflex-stat-tile">
-                <strong>{summary.avgSec.toFixed(1)}d</strong>
-                <span>Kecepatan</span>
+                <strong>{summary.avgSec.toFixed(1)} dtk</strong>
+                <span>Rata-rata</span>
               </div>
               <div className="reflex-stat-tile">
                 <strong>{summary.accuracyPct}%</strong>
@@ -374,25 +357,30 @@ export function ReflexDrill({
             </div>
 
             {summary.weakOutcomes.length > 0 ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <span className="scene-turn-speaker">Masih ragu (otomatis masuk Ingatan)</span>
-                {summary.weakOutcomes.map((o) => (
-                  <button
-                    key={o.round.cue.id}
-                    type="button"
-                    className="scene-chunk-btn"
-                    onClick={() => void speak(o.round.cue.targetZh, { voice: 'zh-CN-XiaoxiaoNeural' })}
-                  >
-                    <span className="scene-turn-py">{o.round.cue.targetPinyin}</span>
-                    <span lang="zh-CN" style={{ fontSize: 16, fontWeight: 700 }}>
-                      {o.round.cue.targetZh}
-                    </span>
-                    <span className="scene-turn-id">{o.round.cue.targetId}</span>
-                  </button>
-                ))}
+              <div className="scene-section">
+                <span className="scene-turn-speaker">Masih ragu · masuk Ingatan</span>
+                <div className="scene-chunk-list">
+                  {summary.weakOutcomes.map((o) => (
+                    <button
+                      key={o.round.cue.id}
+                      type="button"
+                      className="scene-chunk-row"
+                      onClick={() => void speak(o.round.cue.targetZh, { voice: 'zh-CN-XiaoxiaoNeural' })}
+                    >
+                      <div className="scene-chunk-copy">
+                        <span className="scene-turn-py">{o.round.cue.targetPinyin}</span>
+                        <span lang="zh-CN" style={{ fontSize: 16, fontWeight: 700 }}>
+                          {o.round.cue.targetZh}
+                        </span>
+                        <span className="scene-turn-id">{o.round.cue.targetId}</span>
+                      </div>
+                      <VolumeIcon size={16} />
+                    </button>
+                  ))}
+                </div>
               </div>
             ) : (
-              <p className="scene-situation">Semua 5 situasi dijawab cepat & natural. Mantap!</p>
+              <p className="scene-situation">Semua 5 situasi dijawab cepat dan natural.</p>
             )}
           </section>
         )}
@@ -408,7 +396,7 @@ export function ReflexDrill({
               setIndex((i) => i + 1)
             }}
           >
-            {index + 1 < rounds.length ? 'Ronde Berikutnya →' : 'Lihat Rapor Refleks →'}
+            {index + 1 < rounds.length ? 'Ronde Berikutnya' : 'Lihat Rapor'}
           </button>
         )}
         {done && (
@@ -419,7 +407,7 @@ export function ReflexDrill({
                 className="scene-primary-btn"
                 onClick={() => onPracticeWeakWords(summary.weakHsk4, 'Refleks Ragu')}
               >
-                🎯 Latih {summary.weakHsk4.length} kata yang ragu
+                Latih {summary.weakHsk4.length} kata yang ragu
               </button>
             )}
             <button type="button" className="scene-secondary-btn" onClick={onClose}>
