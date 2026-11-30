@@ -1,9 +1,6 @@
 // Server-only VAPID Web Push delivery helper for Yulu (ESM .js for Vercel function compatibility).
 // Never prints secrets; degrades cleanly when VAPID env vars are unset or no subscriptions exist.
-import { createRequire } from 'node:module'
-
-const require = createRequire(import.meta.url)
-const webPush = require('web-push')
+import { sendNotification as defaultSendNotification, setVapidDetails } from 'web-push'
 
 export function getVapidPublicKey(env = process.env) {
   return String(env.YULU_VAPID_PUBLIC_KEY || env.VAPID_PUBLIC_KEY || '').trim()
@@ -30,7 +27,7 @@ export function ensureVapidConfigured(env = process.env) {
   const cacheSig = `${pub.slice(0, 12)}:${priv.length}`
   if (vapidConfiguredKey === cacheSig) return true
   try {
-    webPush.setVapidDetails(getVapidSubject(env), pub, priv)
+    setVapidDetails(getVapidSubject(env), pub, priv)
     vapidConfiguredKey = cacheSig
     return true
   } catch {
@@ -48,7 +45,7 @@ export async function sendPushToSubscriptions(
   opts = {},
 ) {
   const env = opts.env ?? process.env
-  const sender = opts.sendNotification ?? webPush.sendNotification.bind(webPush)
+  const sender = opts.sendNotification ?? defaultSendNotification
   const onDeleteExpired = opts.onDeleteExpired
 
   const configured = opts.sendNotification ? true : ensureVapidConfigured(env)
