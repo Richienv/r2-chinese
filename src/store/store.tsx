@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { type Card, type ProximityZone, type Rating, type Skill } from '../lib/srs'
+import { graduationStatus, type Card, type ProximityZone, type Rating, type Skill } from '../lib/srs'
 import { setSpeechEnabled } from '../lib/speech'
 import { setSfxEnabled } from '../lib/sfx'
 import { saveProgress } from '../lib/sync'
@@ -150,6 +150,8 @@ export interface Prefs {
 export interface DayLog {
   lessons: number
   cards: number
+  newWords?: number
+  masteredWords?: number
 }
 
 export interface Persisted {
@@ -219,14 +221,17 @@ export function load(userId?: string): Persisted {
   }
 }
 
-function bump(log: Record<string, DayLog>, delta: Partial<DayLog>): Record<string, DayLog> {
-  const key = dayKey()
-  const prev = log[key] ?? { lessons: 0, cards: 0 }
+function bump(log: Record<string, DayLog>, delta: Partial<DayLog>, day = dayKey()): Record<string, DayLog> {
+  const prev = log[day] ?? { lessons: 0, cards: 0 }
+  const nextNew = (prev.newWords ?? 0) + (delta.newWords ?? 0)
+  const nextMastered = (prev.masteredWords ?? 0) + (delta.masteredWords ?? 0)
   return {
     ...log,
-    [key]: {
+    [day]: {
       lessons: prev.lessons + (delta.lessons ?? 0),
       cards: prev.cards + (delta.cards ?? 0),
+      ...(nextNew > 0 ? { newWords: nextNew } : {}),
+      ...(nextMastered > 0 ? { masteredWords: nextMastered } : {}),
     },
   }
 }
@@ -648,7 +653,11 @@ export function StoreProvider({
     (lesson: number, words: { zh: string }[]) => {
       const core = words.filter((w) => isCoreBookVocab(w.zh))
       if (!core.length) return
-      setState((s) => enqueueWords(s, lesson, core))
+      setState((s) => {
+        const newlyMet = core.filter((w) => w.zh.trim() && !s.mastery[w.zh]).length
+        const enqueued = enqueueWords(s, lesson, core)
+        return newlyMet > 0 ? { ...enqueued, log: bump(enqueued.log, { newWords: newlyMet }) } : enqueued
+      })
     },
     [setState],
   )
@@ -656,9 +665,11 @@ export function StoreProvider({
   const encounterWord = useCallback((zh: string, lesson: number) => {
     if (!zh.trim() || !isCoreBookVocab(zh)) return
     setState((s) => {
+      const isNew = !s.mastery[zh]
       return {
         ...s,
         mastery: { ...s.mastery, [zh]: encounter(s.mastery[zh], zh, lesson) },
+        ...(isNew ? { log: bump(s.log, { newWords: 1 }) } : {}),
       }
     })
   }, [])
@@ -670,9 +681,17 @@ export function StoreProvider({
       const event = eventFor(zh, lessonOffset, input)
       const { course, unit } = graphCourseOf(lessonOffset)
       setState((s) => {
+        const wasNew = !s.mastery[zh]
+        const wasMastered = s.mastery[zh]?.state === 'mastered' || graduationStatus(s.cards[zh]).isSafe
         const applied = applyEvent(s, event)
+        const nowMastered = applied.mastery[zh]?.state === 'mastered' || graduationStatus(applied.cards[zh]).isSafe
+        const delta: Partial<DayLog> = {
+          ...(wasNew ? { newWords: 1 } : {}),
+          ...(!wasMastered && nowMastered ? { masteredWords: 1 } : {}),
+        }
         return {
           ...applied,
+          ...(delta.newWords || delta.masteredWords ? { log: bump(applied.log, delta, dayKey(event.at)) } : {}),
           learnerGraph: recordRecallOutcome(applied.learnerGraph, {
             zh,
             correct: input.correct,
@@ -749,7 +768,10 @@ export function StoreProvider({
       }
       const saved = setState((s) => {
         if (s.learning?.events[event.id]) return s
+        const wasNew = !s.mastery[zh]
+        const wasMastered = s.mastery[zh]?.state === 'mastered' || graduationStatus(s.cards[zh]).isSafe
         const next = applyEvent(s, event)
+        const nowMastered = next.mastery[zh]?.state === 'mastered' || graduationStatus(next.cards[zh]).isSafe
         const { course, unit } = graphCourseOf(event.lesson)
         const learnerGraph = recordRecallOutcome(next.learnerGraph, {
           zh,
@@ -760,7 +782,20 @@ export function StoreProvider({
           lesson: unit || undefined,
           at: event.at,
         })
-        return { ...next, learnerGraph, xp: s.xp + event.xp, log: bump(s.log, { cards: 1 }) }
+        return {
+          ...next,
+          learnerGraph,
+          xp: s.xp + event.xp,
+          log: bump(
+            s.log,
+            {
+              cards: 1,
+              ...(wasNew ? { newWords: 1 } : {}),
+              ...(!wasMastered && nowMastered ? { masteredWords: 1 } : {}),
+            },
+            event.day,
+          ),
+        }
       })
       return saved ? event.id : null
     },

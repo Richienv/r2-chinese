@@ -95,7 +95,12 @@ const Hsk1RecallOverlay = lazy(() =>
 const SceneHub = lazy(() => import('./screens/SceneHub').then((m) => ({ default: m.SceneHub })))
 const SceneSession = lazy(() => import('./screens/SceneSession').then((m) => ({ default: m.SceneSession })))
 const ReflexDrill = lazy(() => import('./screens/ReflexDrill').then((m) => ({ default: m.ReflexDrill })))
+const SongHub = lazy(() => import('./screens/SongHub').then((m) => ({ default: m.SongHub })))
+const SongPlayer = lazy(() => import('./screens/SongPlayer').then((m) => ({ default: m.SongPlayer })))
 import { SCENES_BY_ID } from './data/scenes/index.ts'
+import { SONGS_BY_ID } from './data/songs/index.ts'
+import { registerVocab } from './lib/content'
+import { hydrateSavedSongWords } from './lib/songs'
 import type { Hsk1NodeId } from './lib/hsk1Srs'
 import { CourseProvider } from './lib/course'
 import { CoupleAuthGate } from './components/CoupleAuthGate'
@@ -129,6 +134,8 @@ type Overlay =
   | { kind: 'scene-hub' }
   | { kind: 'scene'; sceneId: string }
   | { kind: 'reflex' }
+  | { kind: 'song-hub' }
+  | { kind: 'song'; songId: string; fromHub?: boolean }
   | { kind: 'character'; char: string }
   | { kind: 'drill'; words: string[]; title: string }
   | { kind: 'saved' }
@@ -277,10 +284,16 @@ function Shell() {
     setRevealPayload(null)
     setBeastPrefs(readBeastPrefs())
     setHsk1Progress(readHsk1Progress())
+    hydrateSavedSongWords(registerVocab)
   }, [activeId])
 
   useEffect(() => {
+    hydrateSavedSongWords(registerVocab)
     const bump = () => setEvolutionTick((n) => n + 1)
+    const onHydrated = () => {
+      hydrateSavedSongWords(registerVocab)
+      bump()
+    }
     const onRevealRequest = (ev: Event) => {
       const detail = (ev as CustomEvent<GlobalRevealRequest>).detail
       if (!detail?.beast || !detail?.stage) return
@@ -288,13 +301,13 @@ function Shell() {
       setRevealPayload(detail)
     }
     window.addEventListener(LOCAL_PROGRESS_EVENT, bump)
-    window.addEventListener(CLOUD_HYDRATED_EVENT, bump)
+    window.addEventListener(CLOUD_HYDRATED_EVENT, onHydrated)
     window.addEventListener(BEAST_REVEAL_REQUEST_EVENT, onRevealRequest)
     const unsubPrefs = subscribeBeastPrefs(setBeastPrefs)
     const unsubHsk1 = subscribeHsk1Progress(setHsk1Progress)
     return () => {
       window.removeEventListener(LOCAL_PROGRESS_EVENT, bump)
-      window.removeEventListener(CLOUD_HYDRATED_EVENT, bump)
+      window.removeEventListener(CLOUD_HYDRATED_EVENT, onHydrated)
       window.removeEventListener(BEAST_REVEAL_REQUEST_EVENT, onRevealRequest)
       unsubPrefs()
       unsubHsk1()
@@ -609,6 +622,7 @@ function Shell() {
               onHsk1Recall={() => setOverlay({ kind: 'hsk1-recall' })}
               onOpenSceneHub={() => setOverlay({ kind: 'scene-hub' })}
               onOpenReflex={() => setOverlay({ kind: 'reflex' })}
+              onOpenSongs={() => setOverlay({ kind: 'song-hub' })}
               isNodeDone={(lesson, node) => store.isNodeDone(lesson, node)}
             />
           )}
@@ -657,14 +671,30 @@ function Shell() {
             lesson={overlay.lesson}
             node={overlay.kind === 'path' ? overlay.node : (overlay.node ?? 't1')}
             onOpenScene={(sceneId) => setOverlay({ kind: 'scene', sceneId })}
+            onOpenSong={(songId) => setOverlay({ kind: 'song', songId })}
+            onOpenReflex={() => setOverlay({ kind: 'reflex' })}
             onClose={closeOverlay}
           />
         )}
         {overlay?.kind === 'kerja' && (
-          <KerjaSession chapter={overlay.chapter} node={overlay.node} onClose={closeOverlay} />
+          <KerjaSession
+            chapter={overlay.chapter}
+            node={overlay.node}
+            onOpenScene={(sceneId) => setOverlay({ kind: 'scene', sceneId })}
+            onOpenSong={(songId) => setOverlay({ kind: 'song', songId })}
+            onOpenReflex={() => setOverlay({ kind: 'reflex' })}
+            onClose={closeOverlay}
+          />
         )}
         {overlay?.kind === 'jiaocheng' && (
-          <JiaochengSession lesson={overlay.lesson} node={overlay.node} onClose={closeOverlay} />
+          <JiaochengSession
+            lesson={overlay.lesson}
+            node={overlay.node}
+            onOpenScene={(sceneId) => setOverlay({ kind: 'scene', sceneId })}
+            onOpenSong={(songId) => setOverlay({ kind: 'song', songId })}
+            onOpenReflex={() => setOverlay({ kind: 'reflex' })}
+            onClose={closeOverlay}
+          />
         )}
         {overlay?.kind === 'jiaocheng-midterm' && (
           <JiaochengMidterm
@@ -703,6 +733,8 @@ function Shell() {
             words={overlay.words}
             title={overlay.title}
             initialMode={overlay.initialMode}
+            onOpenScene={(sceneId) => setOverlay({ kind: 'scene', sceneId })}
+            onOpenSong={(songId) => setOverlay({ kind: 'song', songId })}
             onClose={closeOverlay}
           />
         )}
@@ -732,6 +764,27 @@ function Shell() {
             onClose={closeOverlay}
           />
         )}
+        {overlay?.kind === 'song-hub' && (
+          <SongHub
+            onSelectSong={(song) => setOverlay({ kind: 'song', songId: song.id, fromHub: true })}
+            onClose={closeOverlay}
+          />
+        )}
+        {overlay?.kind === 'song' && SONGS_BY_ID[overlay.songId] && (
+          <SongPlayer
+            key={overlay.songId}
+            song={SONGS_BY_ID[overlay.songId]}
+            onPracticeWords={(words, title) => setOverlay({ kind: 'review', words, title })}
+            onClose={() => {
+              if (overlay.fromHub) {
+                stopSpeech()
+                setOverlay({ kind: 'song-hub' })
+              } else {
+                closeOverlay()
+              }
+            }}
+          />
+        )}
         {overlay?.kind === 'character' && <CharacterOverlay char={overlay.char} onClose={closeOverlay} />}
         {overlay?.kind === 'drill' && (
           <DrillFlow words={overlay.words} title={overlay.title} onClose={closeOverlay} />
@@ -752,6 +805,8 @@ function Shell() {
             unitNumber={overlay.unit}
             initialNode={overlay.node}
             onOpenScene={(sceneId) => setOverlay({ kind: 'scene', sceneId })}
+            onOpenSong={(songId) => setOverlay({ kind: 'song', songId })}
+            onOpenReflex={() => setOverlay({ kind: 'reflex' })}
             onClose={closeOverlay}
           />
         )}
@@ -765,6 +820,8 @@ function Shell() {
         {overlay?.kind === 'hsk1-recall' && (
           <Hsk1RecallOverlay
             onOpenScene={(sceneId) => setOverlay({ kind: 'scene', sceneId })}
+            onOpenSong={(songId) => setOverlay({ kind: 'song', songId })}
+            onOpenReflex={() => setOverlay({ kind: 'reflex' })}
             onClose={closeOverlay}
           />
         )}

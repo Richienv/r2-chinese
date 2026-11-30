@@ -1,0 +1,380 @@
+/* R2 Fit-inspired calm "Hari per hari" daily progress chart & breathable Progress strip
+ * Single-surface clarity: zero nested heavy boxes, Jade (Richie) & Sakura (Renita) theme-aware. */
+
+/* Slim 1-row daily practice strip replacing the tall green hero card */
+.progress-today-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 13px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.progress-today-strip-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.progress-today-strip-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.progress-today-strip-copy strong {
+  font-size: 13.5px;
+  font-weight: 750;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.progress-today-strip-copy span {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.progress-today-strip-cta {
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Main "Hari per hari" R2 Fit-style chart card */
+.r2-daily-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 15px 15px;
+  border-radius: 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.r2-daily-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.r2-daily-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.r2-daily-head span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Calm projection summary block (R2 Fit inner soft card — zero heavy border) */
+.r2-proj-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  background: var(--paper);
+}
+
+.r2-proj-headline {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.r2-proj-headline strong {
+  color: var(--accent);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.r2-proj-sub {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.r2-proj-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.r2-proj-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.r2-proj-col small {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.r2-proj-col strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.r2-proj-col span {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.r2-proj-milestone {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+/* 4 range filter pills (7 hari · 14 hari · 30 hari · Semua) */
+.r2-range-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.r2-range-pill {
+  min-height: 36px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.r2-range-pill.is-on {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Date range strip (Dari ... Sampai ...) */
+.r2-dates-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.r2-date-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.r2-date-field small {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  padding-left: 4px;
+}
+
+.r2-date-pill {
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Toggleable legend pills */
+.r2-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.r2-legend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 150ms ease;
+}
+
+.r2-legend-pill.is-off {
+  opacity: 0.42;
+}
+
+.r2-legend-dash {
+  width: 10px;
+  height: 3px;
+  border-radius: 99px;
+  display: inline-block;
+}
+
+/* Interactive SVG chart area */
+.r2-svg-wrap {
+  width: 100%;
+  overflow: hidden;
+  padding-top: 2px;
+}
+
+.r2-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: manipulation;
+}
+
+.r2-xaxis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 4px 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Selected day detail card (R2 Fit 2x2 style) */
+.r2-detail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  background: var(--paper);
+}
+
+.r2-detail-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.r2-detail-head strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.r2-detail-head span {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.r2-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 14px;
+}
+
+.r2-detail-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.r2-detail-cell small {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.r2-detail-cell strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Clean, airy unified disclosure list below the chart (replaces cramped stacked bordered pills) */
+.progress-quiet-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.progress-quiet-list > details {
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.progress-quiet-list > details + details {
+  border-top: 1px solid var(--line);
+}
+
+.progress-quiet-list > details > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 15px 16px;
+  cursor: pointer;
+}
+
+.progress-quiet-list > details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.progress-quiet-list > details .progress-fold-body {
+  padding: 0 16px 16px;
+}

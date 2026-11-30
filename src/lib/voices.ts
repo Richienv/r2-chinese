@@ -13,20 +13,20 @@ export const LINE_RATE = -6
 
 const VOICE_BY_SPEAKER: Record<string, string> = {
   孙月: VOICE.xiaoxiao,
-  王静: VOICE.xiaoyi,
-  小夏: VOICE.xiaoyi,
+  王静: VOICE.xiaoxiao,
+  小夏: VOICE.xiaoxiao,
   小雨: VOICE.xiaoxiao,
-  小林: VOICE.xiaoyi,
-  售货员: VOICE.xiaoyi,
+  小林: VOICE.xiaoxiao,
+  售货员: VOICE.xiaoxiao,
   李进: VOICE.yunxi,
   马克: VOICE.yunxi,
   小李: VOICE.yunxi,
   张远: VOICE.yunxi,
-  李老师: VOICE.yunjian,
-  高老师: VOICE.yunjian,
-  马经理: VOICE.yunjian,
-  王经理: VOICE.yunjian,
-  师傅: VOICE.yunjian,
+  李老师: VOICE.yunxi,
+  高老师: VOICE.yunxi,
+  马经理: VOICE.yunxi,
+  王经理: VOICE.yunxi,
+  师傅: VOICE.yunxi,
 }
 
 /** Same person keeps the same voice across the book. Narration uses Xiaoxiao. */

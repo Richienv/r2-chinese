@@ -755,3 +755,41 @@
   align-items: center;
   gap: 4px;
 }
+
+/* Quiet single-row everyday conversation coverage indicator (Progress tab only) */
+.progress-coverage-row {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 13px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.progress-coverage-text {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-coverage-text strong {
+  color: var(--accent);
+  font-weight: 800;
+}
+
+.progress-coverage-track {
+  height: 4px;
+  border-radius: 99px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.progress-coverage-track i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--accent);
+  transition: width 260ms ease;
+}

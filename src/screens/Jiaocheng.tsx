@@ -50,6 +50,7 @@ import { ITEM_XP, NODE_BONUS_XP } from '../lib/wordsSession'
 import type { LessonText } from '../lib/types'
 import { LINE_RATE } from '../lib/voices'
 import { useStore, type PathNode } from '../store/store'
+import { useCourse, type JiaochengLevelFilter } from '../lib/course'
 import { TeachView } from './TeachBeats'
 import '../styles/jiaocheng-midterm.css'
 
@@ -228,14 +229,40 @@ export function JiaochengHomePath({ onPlay, onMidterm }: { onPlay: (lesson: numb
 
 export function JiaochengLearn({ onPlay, onMidterm }: { onPlay: (lesson: number, node: PathNode) => void; onMidterm?: (course?: ExamCourse, mode?: ExamMode) => void }) {
   const { nextPlayable, isNodeDone } = useJiaochengProgress()
+  const { jiaochengLevel, setJiaochengLevel } = useCourse()
   if (jiaochengLessons.length === 0) {
     return <JiaochengEmptyState />
   }
+  const visibleLessons =
+    jiaochengLevel === 'hsk2'
+      ? jiaochengLessons.filter((l) => l.book === '2-1')
+      : jiaochengLevel === 'hsk3'
+        ? jiaochengLessons.filter((l) => l.book === '2-2')
+        : jiaochengLessons
+  const levelPills: ReadonlyArray<{ id: JiaochengLevelFilter; label: string }> = [
+    { id: 'hsk2', label: 'HSK 2 (1–12)' },
+    { id: 'hsk3', label: 'HSK 3 (13–25)' },
+    { id: 'all', label: 'Semua (1–25)' },
+  ]
   return (
     <>
+      <div className="song-filter-row" role="tablist" aria-label="Pilih level HSK 2 atau HSK 3" style={{ marginBottom: 12 }}>
+        {levelPills.map((pill) => (
+          <button
+            key={pill.id}
+            type="button"
+            role="tab"
+            aria-selected={jiaochengLevel === pill.id}
+            className={`song-filter-pill${jiaochengLevel === pill.id ? ' is-on' : ''}`}
+            onClick={() => setJiaochengLevel(pill.id)}
+          >
+            {pill.label}
+          </button>
+        ))}
+      </div>
       <MidtermEntry onClick={onMidterm} />
       <JiaochengSkipControl />
-      {jiaochengLessons.map((unit) => (
+      {visibleLessons.map((unit) => (
         <JiaochengPath
           key={unit.id}
           lesson={unit}
@@ -251,10 +278,16 @@ export function JiaochengLearn({ onPlay, onMidterm }: { onPlay: (lesson: number,
 export function JiaochengSession({
   lesson,
   node,
+  onOpenScene,
+  onOpenSong,
+  onOpenReflex,
   onClose,
 }: {
   lesson: number
   node: PathNode
+  onOpenScene?: (sceneId: string) => void
+  onOpenSong?: (songId: string) => void
+  onOpenReflex?: () => void
   onClose: () => void
 }) {
   const progress = useJiaochengProgress()
@@ -264,12 +297,33 @@ export function JiaochengSession({
   }
   return (
     <MomentumProvider>
-      <JiaochengRunner lesson={lesson} node={node} onClose={onClose} />
+      <JiaochengRunner
+        lesson={lesson}
+        node={node}
+        onOpenScene={onOpenScene}
+        onOpenSong={onOpenSong}
+        onOpenReflex={onOpenReflex}
+        onClose={onClose}
+      />
     </MomentumProvider>
   )
 }
 
-function JiaochengRunner({ lesson, node, onClose }: { lesson: number; node: PathNode; onClose: () => void }) {
+function JiaochengRunner({
+  lesson,
+  node,
+  onOpenScene,
+  onOpenSong,
+  onOpenReflex,
+  onClose,
+}: {
+  lesson: number
+  node: PathNode
+  onOpenScene?: (sceneId: string) => void
+  onOpenSong?: (songId: string) => void
+  onOpenReflex?: () => void
+  onClose: () => void
+}) {
   const store = useStore()
   const progress = useJiaochengProgress()
   const unit = getJiaochengLesson(lesson)!
@@ -602,7 +656,13 @@ function JiaochengRunner({ lesson, node, onClose }: { lesson: number; node: Path
               onPick={answerQuiz}
             />
           ) : (
-            <SessionSummary title={unit.titleZh} words={sessionWords} />
+            <SessionSummary
+              title={unit.titleZh}
+              words={sessionWords.length > 0 ? sessionWords : unit.words.map((w) => w.zh)}
+              onOpenScene={onOpenScene}
+              onOpenSong={onOpenSong}
+              onOpenReflex={onOpenReflex}
+            />
           )}
           {route.canFinish && !(step.kind === 'quiz' && quizState?.solved) && <PracticeExit onFinish={route.finish} />}
         </div>

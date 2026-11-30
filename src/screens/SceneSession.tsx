@@ -18,7 +18,7 @@ import {
   sceneWordBadge,
   type SceneEvalResult,
 } from '../lib/scenes'
-import { speak, speakLines, stopSpeech } from '../lib/speech'
+import { prefetchQueue, speak, speakLines, stopSpeech } from '../lib/speech'
 import { useStore } from '../store/store'
 import '../styles/scenes.css'
 
@@ -112,6 +112,15 @@ export function SceneSession({
     }
     setLockedCount(count)
   }, [step, evalRes, mappedWords, scene, activeId, store])
+
+  // Proactively warm dialogue turns & roleplay cue audio on scene entry
+  useEffect(() => {
+    const items = [
+      ...scene.dialogue.slice(0, 3).map((d) => ({ text: d.zh, voice: d.voice, rate: ttsRate })),
+      ...scene.chunks.slice(0, 2).map((c) => ({ text: c.zh, voice: 'zh-CN-XiaoxiaoNeural', rate: ttsRate })),
+    ]
+    prefetchQueue(items)
+  }, [scene, ttsRate])
 
   function playWholeDialogue() {
     setPlayingDialogue(true)

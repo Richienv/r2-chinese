@@ -214,8 +214,14 @@ let maxToken = [...tokenLexicon].reduce((n, w) => Math.max(n, w.length), 4)
  * one starred-drill list works across courses. Never overwrites a richer HSK
  * gloss with an emptier one; never invents English.
  */
-export function registerVocab(word: Vocab, example?: Example | null) {
+export function registerVocab(
+  word: Vocab,
+  example?: Example | null,
+  bilingual?: { id?: string; en?: string },
+) {
   if (!word.zh) return
+  if (bilingual?.id && !indonesianByZh.has(word.zh)) indonesianByZh.set(word.zh, bilingual.id)
+  if (bilingual?.en && !englishByZh.has(word.zh)) englishByZh.set(word.zh, bilingual.en)
   const prev = byZh.get(word.zh)
   if (!prev) {
     byZh.set(word.zh, word)

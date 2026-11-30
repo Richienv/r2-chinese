@@ -14,6 +14,12 @@ import {
   type RoleplayCue,
 } from '../data/scenes/index.ts'
 import { CLOUD_HYDRATED_EVENT, LOCAL_PROGRESS_EVENT } from './autoSync.ts'
+import {
+  distanceFromIdealIPlusOne,
+  evaluateSceneInput,
+  sweetSpotRank,
+  type InputComprehension,
+} from './comprehensibleInput.ts'
 import type { CoupleMemberId } from './coupleProfile.ts'
 import { parsePinyinSyllables, zoneForScore } from './recallProximity.ts'
 import type { ProximityZone } from './srs.ts'
@@ -192,23 +198,45 @@ export function subscribeSceneProgress(cb: (state: SceneProgressState) => void):
   }
 }
 
-/** Order living scenes according to profile priorities (Richie: Kerja/Bisnis/Kampus; Renita: Audio-first Harian/Ngobrol). */
+/**
+ * Order living scenes according to Comprehensible Input (`70–90%` `Pas untukmu` sweet spot first
+ * when learner knowledge is provided) + profile priorities (Richie: Kerja/Bisnis/Kampus; Renita: Audio-first Harian/Ngobrol).
+ */
 export function orderedScenesForMember(
   memberId: CoupleMemberId,
   progress?: SceneProgressState,
+  knownSet?: ReadonlySet<string>,
 ): LivingScene[] {
   const arenaRank = new Map(ARENA_PRIORITY_BY_MEMBER[memberId].map((id, i) => [id, i]))
   const doneSet = new Set(progress?.completedScenes ?? [])
+  const evalById = new Map<string, InputComprehension>()
+  if (knownSet) {
+    for (const scene of ALL_SCENES) {
+      evalById.set(scene.id, evaluateSceneInput(scene, knownSet, memberId))
+    }
+  }
   return [...ALL_SCENES].sort((a, b) => {
+    const da = doneSet.has(a.id) ? 1 : 0
+    const db = doneSet.has(b.id) ? 1 : 0
+    if (knownSet) {
+      const ea = evalById.get(a.id)!
+      const eb = evalById.get(b.id)!
+      // Unfinished `i + 1` sweet-spot scenes (70–90%) float straight to the top!
+      const sa = da === 0 ? sweetSpotRank(ea) : 2
+      const sb = db === 0 ? sweetSpotRank(eb) : 2
+      if (sa !== sb) return sa - sb
+      if (sa === 0) {
+        const distA = distanceFromIdealIPlusOne(ea)
+        const distB = distanceFromIdealIPlusOne(eb)
+        if (Math.abs(distA - distB) >= 4) return distA - distB
+      }
+    }
     if (memberId === 'renita' && a.renitaFriendly !== b.renitaFriendly) {
       return a.renitaFriendly ? -1 : 1
     }
     const ra = arenaRank.get(a.arena) ?? 99
     const rb = arenaRank.get(b.arena) ?? 99
     if (ra !== rb) return ra - rb
-    // Keep arena order stable, nudging unfinished scenes earlier only inside same arena if desired
-    const da = doneSet.has(a.id) ? 1 : 0
-    const db = doneSet.has(b.id) ? 1 : 0
     if (da !== db) return da - db
     return a.order - b.order
   })

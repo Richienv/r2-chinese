@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { t } from '../lib/i18n'
 import { DAILY_GOAL, useStore } from '../store/store'
 import { Fireworks } from './Fireworks'
@@ -6,11 +6,13 @@ import { Flame } from './Flame'
 import { MasteryTracker } from './MasteryTracker'
 import { useMomentum } from './Momentum'
 import { CountUp, GoalRing } from './TodayHud'
-import { SceneBridgeCard } from './SceneBridgeCard'
-import { findScenesForWords } from '../data/scenes/index.ts'
+import { buildKnownWordSet, recommendRealWorldInputForWords } from '../lib/comprehensibleInput'
+import { useCoupleProfile } from '../lib/coupleProfile'
+import { readHsk1Progress } from '../lib/hsk1'
 import '../styles/compact-session.css'
 import '../styles/duo.css'
 import '../styles/scenes.css'
+import '../styles/songs.css'
 
 /** Learn → Practise → Done, with the position inside the current stage. */
 export function SessionProgress({ kind, n, of }: { kind: string; n?: number; of?: number }) {
@@ -26,15 +28,34 @@ export function SessionSummary({
   title,
   words,
   onOpenScene,
+  onOpenSong,
+  onOpenReflex,
 }: {
   title: string
   words: string[]
   onOpenScene?: (sceneId: string) => void
+  onOpenSong?: (songId: string) => void
+  onOpenReflex?: () => void
 }) {
   const store = useStore()
+  const { activeId } = useCoupleProfile()
   const momentum = useMomentum()
   const [burst, setBurst] = useState(0)
-  const linkedSceneMatch = findScenesForWords(words, 'richie')[0] ?? null
+  const realWorldRec = useMemo(() => {
+    const knownSet = buildKnownWordSet(
+      {
+        mastery: store.mastery,
+        cards: store.cards,
+        hsk1: activeId === 'renita' ? readHsk1Progress() : null,
+      },
+      activeId,
+    )
+    return recommendRealWorldInputForWords(words, knownSet, activeId)
+  }, [words, store.mastery, store.cards, activeId])
+  const canOpenRec =
+    realWorldRec &&
+    ((realWorldRec.kind === 'scene' && Boolean(onOpenScene)) ||
+      (realWorldRec.kind === 'song' && Boolean(onOpenSong)))
   useEffect(() => {
     const timer = window.setTimeout(() => setBurst(1), 260)
     return () => window.clearTimeout(timer)
@@ -89,13 +110,34 @@ export function SessionSummary({
           <details className="session-summary-details"><summary>{t('Word progress')}</summary><MasteryTracker words={words} /></details>
         </>
       )}
-      {linkedSceneMatch && (
-        <div style={{ width: '100%', textAlign: 'left', marginTop: 14 }}>
-          <SceneBridgeCard
-            scene={linkedSceneMatch.scene}
-            matchedWords={linkedSceneMatch.matchedWords}
-            onOpenScene={onOpenScene}
-          />
+      {canOpenRec && realWorldRec && (
+        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, marginTop: 14 }}>
+          <button
+            type="button"
+            className="input-loop-rec"
+            onClick={() => {
+              if (realWorldRec.kind === 'scene') onOpenScene?.(realWorldRec.id)
+              else onOpenSong?.(realWorldRec.id)
+            }}
+          >
+            <span className="input-loop-rec-kicker">Langsung pakai di kehidupan nyata</span>
+            <span className="input-loop-rec-main">
+              <strong>{realWorldRec.title}</strong>
+              <span className={`song-comp-label is-zone-${realWorldRec.evaluation.zone}`}>
+                {realWorldRec.evaluation.zoneLabel} · {realWorldRec.subtitle}
+              </span>
+            </span>
+          </button>
+          {onOpenReflex && (
+            <button
+              type="button"
+              className="focus-link"
+              style={{ alignSelf: 'flex-start', paddingLeft: 4 }}
+              onClick={onOpenReflex}
+            >
+              Atau uji refleks spontan 60 detik →
+            </button>
+          )}
         </div>
       )}
     </section>

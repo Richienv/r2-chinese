@@ -16,6 +16,7 @@ type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 
 const DEVICE_KEYS = new Set([
   'yulu.hsk1.v1',
   'yulu.scenes.v1',
+  'yulu.songs.v1',
   'yulu.jiaocheng.v1',
   'yulu.kerja.v1',
   'yulu.magang.v1',
@@ -38,6 +39,7 @@ const DEVICE_KEYS = new Set([
 const MERGEABLE_JSON_KEYS = new Set([
   'yulu.hsk1.v1',
   'yulu.scenes.v1',
+  'yulu.songs.v1',
   'yulu.jiaocheng.v1',
   'yulu.kerja.v1',
   'yulu.magang.v1',
@@ -536,6 +538,14 @@ export function mergeProgress<T extends Progress>(left: T, right: T): T {
     ...Object.keys(right.log),
     ...Object.keys(cc.byDay),
   ])) {
+    const newWords = Math.max(
+      (left.log[day] as { newWords?: number } | undefined)?.newWords ?? 0,
+      (right.log[day] as { newWords?: number } | undefined)?.newWords ?? 0,
+    )
+    const masteredWords = Math.max(
+      (left.log[day] as { masteredWords?: number } | undefined)?.masteredWords ?? 0,
+      (right.log[day] as { masteredWords?: number } | undefined)?.masteredWords ?? 0,
+    )
     merged.log[day] = {
       lessons:
         Math.max(
@@ -549,6 +559,8 @@ export function mergeProgress<T extends Progress>(left: T, right: T): T {
           (left.log[day]?.cards ?? 0) - (ca.byDay[day] ?? 0),
           (right.log[day]?.cards ?? 0) - (cb.byDay[day] ?? 0),
         ) + (cc.byDay[day] ?? 0),
+      ...(newWords > 0 ? { newWords } : {}),
+      ...(masteredWords > 0 ? { masteredWords } : {}),
     }
   }
   for (const zh of new Set([...Object.keys(origins), ...Object.values(learning.events).map((e) => e.zh)])) {

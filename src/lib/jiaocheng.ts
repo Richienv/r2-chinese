@@ -3,6 +3,7 @@ import { buildRecheck } from './dialogue-check'
 import { applyOverlay, type Overlay } from './localize'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { isValidChineseExample, registerExamples, registerVocab, type Example } from './content'
+import { frequencyWeightOf } from './frequencyRank.ts'
 import { getLang, t } from './i18n.ts'
 import type { TeachPhase, WordHook } from './teach'
 import type { LessonText, TextLine, Vocab } from './types'
@@ -285,18 +286,27 @@ function simpleVocabQuiz(words: JiaochengWord[], count: number): Question[] {
   return out
 }
 
+function orderJiaochengWords(words: readonly JiaochengWord[]): JiaochengWord[] {
+  return [...words]
+    .map((word, index) => ({ word, index, weight: frequencyWeightOf(word.zh) }))
+    .sort((a, b) => (b.weight - a.weight) || (a.index - b.index))
+    .map((entry) => entry.word)
+}
+
 export function buildJiaochengSteps(lessonIndex: number, node: PathNode): JiaochengSessionStep[] {
   const lesson = getJiaochengLesson(lessonIndex)
   if (!lesson) return [{ kind: 'complete' }]
 
   const draft: Array<Exclude<JiaochengSessionStep, { kind: 'complete' }>> = []
+  const orderedWords = orderJiaochengWords(lesson.words)
 
   if (node === 't1') {
     // Eight words, then those eight are retrieved, then the next eight. A 40-word
     // list is no longer one sitting that only practises the first handful.
+    // High-frequency everyday spoken words come first across HSK 2 & HSK 3.
     const CHUNK = 8
-    for (let start = 0; start < lesson.words.length; start += CHUNK) {
-      const slice = lesson.words.slice(start, start + CHUNK)
+    for (let start = 0; start < orderedWords.length; start += CHUNK) {
+      const slice = orderedWords.slice(start, start + CHUNK)
       for (const w of slice) {
         const word = toVocab(w)
         const example = wordExample(w)
@@ -366,10 +376,10 @@ export function buildJiaochengSteps(lessonIndex: number, node: PathNode): Jiaoch
       if (draft.filter((step) => step.kind === 'produce').length >= 2) break
     }
   } else if (node === 'wrap') {
-    for (const w of lesson.words.filter((w) => w.zh.trim() && w.en.trim())) {
+    for (const w of orderedWords.filter((w) => w.zh.trim() && w.en.trim())) {
       draft.push({ kind: 'recall', id: `wrap:recall:${w.zh}`, word: toVocab(w), n: 0, of: 0 })
     }
-    for (const [i, q] of simpleVocabQuiz(lesson.words, 4).entries()) {
+    for (const [i, q] of simpleVocabQuiz(orderedWords, 4).entries()) {
       draft.push({
         kind: 'quiz',
         id: `wrap:v:${i}:${q.answer}`,

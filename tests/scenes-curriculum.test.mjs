@@ -26,12 +26,12 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const hsk4Json = JSON.parse(readFileSync(join(root, 'src/data/hsk4a.json'), 'utf8'))
 const HSK4_SET = new Set(hsk4Json.vocabIndex.map((v) => v.zh))
 
-test('15 living scenes span all 5 arenas, include natural-vs-textbook & 3 substitutions, and map strictly to real HSK 4 words', () => {
+test('18 living scenes span all 5 arenas (including HSK 1-3 daily/chat scenes), include natural-vs-textbook & 3 substitutions, and map strictly to real HSK 4 words', () => {
   assert.equal(SCENE_ARENAS.length, 5)
-  assert.equal(ALL_SCENES.length, 15)
+  assert.ok(ALL_SCENES.length >= 18, `expected at least 18 scenes, got ${ALL_SCENES.length}`)
 
   for (const arena of SCENE_ARENAS) {
-    assert.equal(SCENES_BY_ARENA[arena.id].length, 3, `Arena ${arena.id} should have 3 scenes`)
+    assert.ok(SCENES_BY_ARENA[arena.id].length >= 3, `Arena ${arena.id} should have at least 3 scenes`)
   }
 
   for (const scene of ALL_SCENES) {

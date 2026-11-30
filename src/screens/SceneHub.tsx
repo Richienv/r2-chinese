@@ -9,14 +9,18 @@ import {
   type LivingScene,
   type SceneArenaId,
 } from '../data/scenes/index.ts'
+import { buildKnownWordSet, evaluateSceneInput } from '../lib/comprehensibleInput'
 import { useCoupleProfile } from '../lib/coupleProfile'
+import { readHsk1Progress, subscribeHsk1Progress } from '../lib/hsk1'
 import {
   orderedScenesForMember,
   readSceneProgress,
   sceneWordBadge,
   subscribeSceneProgress,
 } from '../lib/scenes'
+import { useStore } from '../store/store'
 import '../styles/scenes.css'
+import '../styles/songs.css'
 
 export function SceneHub({
   onSelectScene,
@@ -27,11 +31,32 @@ export function SceneHub({
   onStartReflex: () => void
   onClose: () => void
 }) {
+  const store = useStore()
   const { activeId } = useCoupleProfile()
   const [progress, setProgress] = useState(readSceneProgress)
+  const [hsk1Progress, setHsk1Progress] = useState(readHsk1Progress)
   const [arenaFilter, setArenaFilter] = useState<'all' | SceneArenaId>('all')
 
   useEffect(() => subscribeSceneProgress(setProgress), [])
+  useEffect(() => subscribeHsk1Progress(setHsk1Progress), [])
+
+  const knownSet = useMemo(
+    () =>
+      buildKnownWordSet(
+        {
+          mastery: store.mastery,
+          cards: store.cards,
+          hsk1: activeId === 'renita' ? hsk1Progress : null,
+        },
+        activeId,
+      ),
+    [store.mastery, store.cards, hsk1Progress, activeId],
+  )
+
+  const evalById = useMemo(
+    () => Object.fromEntries(ALL_SCENES.map((s) => [s.id, evaluateSceneInput(s, knownSet, activeId)])),
+    [knownSet, activeId],
+  )
 
   const arenas = useMemo(
     () => ARENA_PRIORITY_BY_MEMBER[activeId].map((id) => ARENA_BY_ID[id]),
@@ -39,10 +64,10 @@ export function SceneHub({
   )
 
   const scenes = useMemo(() => {
-    const ordered = orderedScenesForMember(activeId, progress)
+    const ordered = orderedScenesForMember(activeId, progress, knownSet)
     if (arenaFilter === 'all') return ordered
     return ordered.filter((s) => s.arena === arenaFilter)
-  }, [activeId, progress, arenaFilter])
+  }, [activeId, progress, knownSet, arenaFilter])
 
   const doneSet = useMemo(() => new Set(progress.completedScenes), [progress.completedScenes])
 
@@ -108,6 +133,7 @@ export function SceneHub({
             const arena = ARENA_BY_ID[scene.arena]
             const isDone = doneSet.has(scene.id)
             const best = progress.bestSceneScores[scene.id]
+            const comp = evalById[scene.id]
             return (
               <button
                 key={scene.id}
@@ -125,6 +151,13 @@ export function SceneHub({
                 </div>
                 <span className="scene-list-title">{scene.title}</span>
                 <span className="scene-situation">{scene.situation}</span>
+                {comp && (
+                  <span className={`song-comp-label is-zone-${comp.zone}`} style={{ marginTop: 2 }}>
+                    <span className="song-zone-tag">{comp.zoneLabel}</span>
+                    {' · '}
+                    {comp.summaryLine}
+                  </span>
+                )}
               </button>
             )
           })}

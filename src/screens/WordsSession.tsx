@@ -20,14 +20,13 @@ import {
 } from '../components/Hear'
 import { CloseIcon, HeadphonesIcon, LockIcon } from '../components/Icons'
 import { AudioNoticeInline } from '../components/AudioStatus'
-import { speak } from '../lib/speech'
+import { prefetchQueue, speak, unlockSpeech } from '../lib/speech'
 import { getLesson, lookup, type Example } from '../lib/content'
 import { recordHistory } from '../lib/history'
 import { t } from '../lib/i18n'
 import { clearLearningCheckpoint, readLearningCheckpoint, writeLearningCheckpoint } from '../lib/resume'
 import { playAdvance, playComplete, playCorrect, playWrong } from '../lib/sfx'
 import type { ProductionResult } from '../lib/production'
-import { unlockSpeech } from '../lib/speech'
 import { TeachView } from './TeachBeats'
 import type { LessonText, Vocab } from '../lib/types'
 import { LINE_RATE } from '../lib/voices'
@@ -50,11 +49,15 @@ export function WordsSession({
   lesson,
   node = 't1',
   onOpenScene,
+  onOpenSong,
+  onOpenReflex,
   onClose,
 }: {
   lesson: number
   node?: PathNode
   onOpenScene?: (sceneId: string) => void
+  onOpenSong?: (songId: string) => void
+  onOpenReflex?: () => void
   onClose: () => void
 }) {
   const store = useStore()
@@ -63,12 +66,19 @@ export function WordsSession({
   }
   return (
     <MomentumProvider>
-      <WordsRunner lesson={lesson} node={node} onOpenScene={onOpenScene} onClose={onClose} />
+      <WordsRunner
+        lesson={lesson}
+        node={node}
+        onOpenScene={onOpenScene}
+        onOpenSong={onOpenSong}
+        onOpenReflex={onOpenReflex}
+        onClose={onClose}
+      />
     </MomentumProvider>
   )
 }
 
-function WordsRunner({ lesson, node, onOpenScene, onClose }: { lesson: number; node: PathNode; onOpenScene?: (sceneId: string) => void; onClose: () => void }) {
+function WordsRunner({ lesson, node, onOpenScene, onOpenSong, onOpenReflex, onClose }: { lesson: number; node: PathNode; onOpenScene?: (sceneId: string) => void; onOpenSong?: (songId: string) => void; onOpenReflex?: () => void; onClose: () => void }) {
   const store = useStore()
   const { user } = useAuth()
   // Production activities change the sequence; don't reinterpret old numeric checkpoints.
@@ -125,7 +135,22 @@ function WordsRunner({ lesson, node, onOpenScene, onClose }: { lesson: number; n
 
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 })
-  }, [i])
+    // Proactively prefetch audio for the next 3 upcoming words/lines so taps sound instant
+    const upcoming: Array<{ text: string; rate?: number }> = []
+    for (let offset = 1; offset <= 3; offset++) {
+      const nextStep = steps[i + offset]
+      if (!nextStep) break
+      if (nextStep.kind === 'teach' || nextStep.kind === 'recall') {
+        upcoming.push({ text: nextStep.word.zh })
+        if (nextStep.kind === 'teach' && nextStep.example?.zh) {
+          upcoming.push({ text: nextStep.example.zh, rate: LINE_RATE })
+        }
+      } else if (nextStep.kind === 'read' && nextStep.text.lines[0]?.zh) {
+        upcoming.push({ text: nextStep.text.lines[0].zh, rate: LINE_RATE })
+      }
+    }
+    if (upcoming.length > 0) prefetchQueue(upcoming)
+  }, [i, steps])
 
   // Encounter is enough to enter the trail, even if the learner closes before Next.
   useEffect(() => {
@@ -410,6 +435,8 @@ function WordsRunner({ lesson, node, onOpenScene, onClose }: { lesson: number; n
               title={getLesson(lesson).title.zh}
               words={sessionWords.length > 0 ? sessionWords : getLesson(lesson).vocab.map((v) => v.zh)}
               onOpenScene={onOpenScene}
+              onOpenSong={onOpenSong}
+              onOpenReflex={onOpenReflex}
             />
           )}
           {route.canFinish && !(step.kind === 'quiz' && quizState?.solved) && <PracticeExit onFinish={route.finish} />}

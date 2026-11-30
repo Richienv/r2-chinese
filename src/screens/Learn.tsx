@@ -4,9 +4,11 @@ import { LearningPath } from '../components/LearningPath'
 import { HskPracticeEntry } from '../components/HskPracticeEntry'
 import { MemberBadge } from '../components/MemberBadge'
 import { StudyMusic } from '../components/StudyMusic'
-import { BoltIcon } from '../components/Icons'
+import { BoltIcon, ChevronRight, HeadphonesIcon } from '../components/Icons'
 import { SkipLevelControl } from '../components/SkipLevelModal'
+import '../styles/songs.css'
 import { COURSE_META, useCourse } from '../lib/course'
+import { ALL_SCENES } from '../data/scenes/index.ts'
 import { t } from '../lib/i18n'
 import type { ExamCourse, ExamMode } from '../lib/jiaochengMidterm'
 import { lessons, teachableVocab, textNodeIndex, textSitting } from '../lib/content'
@@ -110,6 +112,7 @@ export function Learn({
   onCompose,
   onOpenSceneHub,
   onOpenReflex,
+  onOpenSongs,
   isNodeDone,
 }: {
   onLesson: (lesson: number) => void
@@ -129,6 +132,7 @@ export function Learn({
   onCompose: () => void
   onOpenSceneHub?: () => void
   onOpenReflex?: () => void
+  onOpenSongs?: () => void
   isNodeDone?: (lesson: number, node: PathNode) => boolean
 }) {
   const store = useStore()
@@ -141,6 +145,20 @@ export function Learn({
     return (
       <div className="path-page path-alive">
         <CourseGate />
+        {onOpenSongs && (
+          <button type="button" className="learn-song-entry" style={{ marginTop: 14 }} onClick={onOpenSongs}>
+            <span className="learn-song-entry-left">
+              <span className="learn-song-icon-box" aria-hidden="true">
+                <HeadphonesIcon size={18} />
+              </span>
+              <span className="learn-song-entry-copy">
+                <strong>Belajar Lewat Lagu</strong>
+                <span>Mini-series · Lagu China viral</span>
+              </span>
+            </span>
+            <ChevronRight size={18} />
+          </button>
+        )}
       </div>
     )
   }
@@ -159,7 +177,7 @@ export function Learn({
         <div className="home-scene-actions" style={{ marginBottom: 14 }}>
           {onOpenSceneHub && (
             <button type="button" className="home-scene-soft-btn" onClick={onOpenSceneHub}>
-              Adegan Nyata (15)
+              Adegan Nyata ({ALL_SCENES.length})
             </button>
           )}
           {onOpenReflex && (
@@ -169,6 +187,20 @@ export function Learn({
             </button>
           )}
         </div>
+      )}
+      {onOpenSongs && (
+        <button type="button" className="learn-song-entry" onClick={onOpenSongs}>
+          <span className="learn-song-entry-left">
+            <span className="learn-song-icon-box" aria-hidden="true">
+              <HeadphonesIcon size={18} />
+            </span>
+            <span className="learn-song-entry-copy">
+              <strong>Belajar Lewat Lagu</strong>
+              <span>Mini-series · Lagu China viral</span>
+            </span>
+          </span>
+          <ChevronRight size={18} />
+        </button>
       )}
       {course === 'hsk4a' && <HskPracticeEntry onListen={onListening} onCompose={onCompose} onExam={onJiaochengMidterm} />}
       {course === 'jiayin' ? (

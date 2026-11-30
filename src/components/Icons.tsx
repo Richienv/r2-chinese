@@ -41,8 +41,15 @@ export const UserIcon = ({ size = 21 }: P) => (
 )
 
 export const PlayIcon = ({ size = 18 }: P) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <path d="M8 5.5v13l11-6.5z" />
+  </svg>
+)
+
+export const PauseIcon = ({ size = 18 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <rect x="6.5" y="5.5" width="4" height="13" rx="1.2" />
+    <rect x="13.5" y="5.5" width="4" height="13" rx="1.2" />
   </svg>
 )
 

@@ -1,6 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { effectiveSynthRate, getSpeechSnapshot, playbackSpeedForRate, prefetch, speak, speakLines, stopSpeech, subscribeSpeech } from '../src/lib/speech.ts'
+import {
+  effectiveSynthRate,
+  getSpeechSnapshot,
+  playbackSpeedForRate,
+  prefetch,
+  recordedSpeedForRate,
+  speak,
+  speakLines,
+  stopSpeech,
+  subscribeSpeech,
+} from '../src/lib/speech.ts'
 import { SLOW_RATE, WORD_RATE } from '../src/lib/voices.ts'
 
 const sharedPlayedElements = []
@@ -71,11 +81,12 @@ test('browser voice cancellation cannot hang a playlist when speech onend is omi
   const env = audioEnvironment()
   let utterance
   try {
-    globalThis.fetch = async () => new Response('', { status: 502 })
+    // 400 triggers immediate fallback without waiting on transient 502 retry backoffs
+    globalThis.fetch = async () => new Response('', { status: 400 })
     globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
     globalThis.window.speechSynthesis.speak = (value) => { utterance = value; value.onstart() }
     const playing = speak('浏览器朗读', { trackWords: true })
-    await new Promise((resolve) => setTimeout(resolve, 5))
+    await new Promise((resolve) => setTimeout(resolve, 15))
     assert.equal(utterance.text, '浏览器朗读')
     stopSpeech()
     assert.equal(await playing, false)
@@ -83,18 +94,27 @@ test('browser voice cancellation cannot hang a playlist when speech onend is omi
   } finally { env.restore() }
 })
 
-test('pelan slow speed plays at genuine 0.58x with preservesPitch while normal stays 1x', async () => {
+test('neural slow mode requests Edge SSML -26% at 1.0x playbackRate (never 0.58x stretch), while publisher recordings clamp at >= 0.75x', async () => {
   assert.equal(playbackSpeedForRate(WORD_RATE), 1)
-  assert.equal(playbackSpeedForRate(SLOW_RATE), 0.58)
-  assert.equal(effectiveSynthRate(SLOW_RATE), -8)
+  assert.equal(playbackSpeedForRate(SLOW_RATE), 1)
+  assert.equal(effectiveSynthRate(SLOW_RATE), -26)
   assert.equal(effectiveSynthRate(WORD_RATE), WORD_RATE)
+  assert.equal(recordedSpeedForRate(WORD_RATE), 1)
+  assert.equal(recordedSpeedForRate(SLOW_RATE), 0.75)
+
+  const requestedUrls = []
   const env = audioEnvironment()
   try {
+    globalThis.fetch = async (url) => {
+      requestedUrls.push(String(url))
+      return new Response(JSON.stringify({ audio: 'AA==', words: [] }))
+    }
     assert.equal(await speak('水', { rate: WORD_RATE }), true)
     assert.equal(await speak('水', { rate: SLOW_RATE }), true)
     assert.equal(env.playedElements[0]?.playbackRate, 1)
-    assert.equal(env.playedElements[1]?.playbackRate, 0.58)
+    assert.equal(env.playedElements[1]?.playbackRate, 1)
     assert.equal(env.playedElements[1]?.preservesPitch, true)
+    assert.match(requestedUrls[1], /rate=-26/)
   } finally { env.restore() }
 })
 

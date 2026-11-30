@@ -131,6 +131,7 @@ function load(text: string, voice: string, rate: number, timings = false): Promi
           const data = (await res.json()) as { audio?: string; words?: WordTiming[] }
           if (!data.audio) throw new Error('empty audio')
           const bytes = Uint8Array.from(atob(data.audio), (c) => c.charCodeAt(0))
+          if (!bytes.length) throw new Error('empty audio')
           const words = (Array.isArray(data.words) ? data.words : [])
             .filter(
               (word) =>
@@ -152,11 +153,12 @@ function load(text: string, voice: string, rate: number, timings = false): Promi
         return { url: URL.createObjectURL(blob), words: [] }
       })
       .catch((err) => {
+        // NEVER cache a neural failure — the next tap must try neural again cleanly.
         cache.delete(id)
         throw err
       })
     cache.set(id, pending)
-    if (cache.size > 220) {
+    if (cache.size > 320) {
       const oldest = cache.keys().next().value!
       const clip = cache.get(oldest)!
       cache.delete(oldest)
@@ -169,8 +171,16 @@ function load(text: string, voice: string, rate: number, timings = false): Promi
   }
   return pending
 }
+
+/**
+ * Neural Edge TTS synthesis rate:
+ * - Slow mode (`rate <= -20`, including `SLOW_RATE = -42`) requests Edge Neural directly at `-26%`
+ *   so Mandarin tones stay silky-clear at `playbackRate = 1.0` with ZERO metallic time-stretching on iOS Safari.
+ * - Normal mode preserves the requested rate (`-8%` words / `-6%` lines).
+ */
 export function effectiveSynthRate(rate: number): number {
-  return rate < -25 ? -8 : rate
+  if (rate <= -20) return -26
+  return Math.max(-20, Math.min(20, Math.round(rate)))
 }
 
 export function prefetch(text: string, opts?: SpeakOpts) {
@@ -186,6 +196,19 @@ export function prefetch(text: string, opts?: SpeakOpts) {
   void load(trimmed, opts?.voice ?? defaultVoice, effectiveSynthRate(rawRate), opts?.trackWords).catch(
     () => {},
   )
+}
+
+/** Proactively warm the next 2–3 words or lines so audio playback feels instant. */
+export function prefetchQueue(items: readonly Array<string | { text: string; voice?: string; rate?: number }>[number][], opts?: SpeakOpts) {
+  if (!enabled) return
+  const seen = new Set<string>()
+  for (const item of items) {
+    const text = (typeof item === 'string' ? item : item.text).trim()
+    if (!text || seen.has(text)) continue
+    seen.add(text)
+    if (typeof item === 'string') prefetch(text, opts)
+    else prefetch(text, { ...opts, voice: item.voice ?? opts?.voice, rate: item.rate ?? opts?.rate })
+  }
 }
 /** Pull a whole track into the browser cache once, so seeking into it is instant. */
 function warm(url: string) {
@@ -223,13 +246,17 @@ function cancellable<T>(work: Promise<T>, mine: number): Promise<T | undefined> 
   })
 }
 /**
- * Maps TTS rate offsets to real playback tempo:
- * - normal (>= -18): 1.0x natural clarity
- * - gently slower (-30 .. -19): 0.78x
- * - unmistakably slow pelan (< -30): 0.58x (with preservesPitch = true)
+ * Playback tempo mapping:
+ * - For Edge Neural (`playNeural`): ALWAYS 1.0x! Slow tempo is synthesized natively at `-26%` via SSML
+ *   so iOS Safari never distorts Mandarin tones with aggressive time-stretching.
+ * - For publisher recordings (`recordedSpeedForRate`): clamped safely at `>= 0.75x` with `preservesPitch = true`.
  */
-export function playbackSpeedForRate(rate: number): number {
-  return rate >= -18 ? 1 : rate >= -30 ? 0.85 : 0.58
+export function playbackSpeedForRate(_rate: number): number {
+  return 1
+}
+
+export function recordedSpeedForRate(rate: number): number {
+  return rate >= -18 ? 1 : rate >= -28 ? 0.85 : 0.75
 }
 
 async function playNeural(
@@ -240,8 +267,7 @@ async function playNeural(
   mine: number,
   base: SpeechSnapshot,
 ): Promise<boolean> {
-  // For genuine slow pelan (< -25), fetch clear native-contour audio (-8) and slow it via preservesPitch
-  // so Mandarin tone pitch contours stay natural and undistorted while stretching duration to 0.58x.
+  // Always play neural audio at native 1.0x — slow mode uses native Edge SSML `-26%` synthesis!
   const playbackSpeed = playbackSpeedForRate(rate)
   const synthRate = effectiveSynthRate(rate)
   const clip = await cancellable(load(text, voice, synthRate, tracked), mine)
@@ -302,9 +328,9 @@ async function playNeural(
       .catch((err) => finish(false, err))
   })
 }
-/** The TTS speed scale maps to the recording's tempo: normal, a little slower, genuinely slow pelan. */
+/** The TTS speed scale maps publisher recordings safely (>= 0.75x with preservesPitch). */
 function recordedSpeed(rate: number) {
-  return playbackSpeedForRate(rate)
+  return recordedSpeedForRate(rate)
 }
 function sameTrack(a: HTMLAudioElement, url: string) {
   return !!a.src && (a.src === url || a.src.endsWith(url))
@@ -372,8 +398,8 @@ function playWebSpeech(text: string, rate: number, mine: number, base: SpeechSna
       return reject(new Error('speech unavailable'))
     const utterance = new SpeechSynthesisUtterance(text)
     utterance.lang = 'zh-CN'
-    const speed = playbackSpeedForRate(rate)
-    utterance.rate = Math.max(0.5, speed < 1 ? speed : 1 + rate / 150)
+    const speed = recordedSpeedForRate(rate)
+    utterance.rate = Math.max(0.7, speed < 1 ? speed : 1 + rate / 160)
     const voice = mandarinVoice(window.speechSynthesis.getVoices())
     if (voice) utterance.voice = voice
     const finish = (done: boolean) => {

@@ -3,6 +3,8 @@ import { StudyMusic } from '../components/StudyMusic'
 import { AudioNoticeInline } from '../components/AudioStatus'
 import { SceneBridgeCard } from '../components/SceneBridgeCard'
 import { findScenesForWords, SCENES_BY_ID } from '../data/scenes/index.ts'
+import { buildKnownWordSet, recommendRealWorldInputForWords } from '../lib/comprehensibleInput'
+import { frequencyTierOf, frequencyWeightOf } from '../lib/frequencyRank'
 import { evaluateRecallAttempt } from '../lib/recallProximity'
 import { canRecognizeMandarin, createMandarinRecognition, type RecognitionSnapshot } from '../lib/recognition'
 import {
@@ -49,7 +51,7 @@ import {
 import { recordHistory } from '../lib/history'
 import { readHsk1Progress as _readHsk1ForBeast } from '../lib/hsk1'
 import { playAdvance, playCombo, playComplete, playCorrect, playHint, playReveal, playStart, playWrong } from '../lib/sfx'
-import { getSpeechSnapshot, prefetch, speak, speakLines, stopSpeech, subscribeSpeech, unlockSpeech } from '../lib/speech'
+import { getSpeechSnapshot, prefetch, prefetchQueue, speak, speakLines, stopSpeech, subscribeSpeech, unlockSpeech } from '../lib/speech'
 import { SLOW_RATE, VOICE, WORD_RATE } from '../lib/voices'
 import { graduationStatus, SAFE_STREAK_TARGET, type Rating } from '../lib/srs'
 import { dayKey, useStore } from '../store/store'
@@ -1151,11 +1153,15 @@ export function Hsk1SessionOverlay({
   unitNumber,
   initialNode = 'kenali',
   onOpenScene,
+  onOpenSong,
+  onOpenReflex,
   onClose,
 }: {
   unitNumber: number
   initialNode?: Hsk1NodeId
   onOpenScene?: (sceneId: string) => void
+  onOpenSong?: (songId: string) => void
+  onOpenReflex?: () => void
   onClose: () => void
 }) {
   const s = useStore()
@@ -1206,8 +1212,19 @@ export function Hsk1SessionOverlay({
 
   useEffect(() => () => stopSpeech(), [])
 
+  // Proactively warm unit audio clips so every tap in HSK 1 sounds instant and crystal-clear
+  useEffect(() => {
+    prefetchQueue(
+      unit.words.slice(0, 4).map((w) => ({ text: w.zh, voice: VOICE.xiaoxiao, rate: WORD_RATE })),
+    )
+  }, [unit.words])
+
   const kenaliDeck = useMemo<KenaliStep[]>(() => {
-    const waves = buildVocabWaves(unit.words, 3)
+    const orderedWords = [...unit.words]
+      .map((word, index) => ({ word, index, weight: frequencyWeightOf(word.zh) }))
+      .sort((a, b) => (b.weight - a.weight) || (a.index - b.index))
+      .map((entry) => entry.word)
+    const waves = buildVocabWaves(orderedWords, 3)
     const out: KenaliStep[] = []
     for (const wv of waves) {
       for (const word of wv.introWords) {
@@ -1597,17 +1614,62 @@ export function Hsk1SessionOverlay({
                     ))}
                   </div>
                 )}
-                {unitSceneMatch?.scene && onOpenScene && (
-                  <div style={{ width: '100%', textAlign: 'left', marginTop: 8 }}>
-                    <SceneBridgeCard
-                      scene={unitSceneMatch.scene}
-                      matchedWords={unitSceneMatch.matchedWords}
-                      buttonLabel="Coba di situasi nyata"
-                      pinyinFirst
-                      onOpenScene={onOpenScene}
-                    />
-                  </div>
-                )}
+                {(() => {
+                  const knownSet = buildKnownWordSet({ mastery: s.mastery, cards: s.cards, hsk1: progressState }, 'renita')
+                  const rec = recommendRealWorldInputForWords(
+                    unit.words.map((w) => w.zh),
+                    knownSet,
+                    'renita',
+                  )
+                  const canOpen =
+                    rec && ((rec.kind === 'scene' && Boolean(onOpenScene)) || (rec.kind === 'song' && Boolean(onOpenSong)))
+                  if (canOpen && rec) {
+                    return (
+                      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
+                        <button
+                          type="button"
+                          className="input-loop-rec"
+                          onClick={() => {
+                            if (rec.kind === 'scene') onOpenScene?.(rec.id)
+                            else onOpenSong?.(rec.id)
+                          }}
+                        >
+                          <span className="input-loop-rec-kicker">Langsung pakai di kehidupan nyata</span>
+                          <span className="input-loop-rec-main">
+                            <strong>{rec.title}</strong>
+                            <span className={`song-comp-label is-zone-${rec.evaluation.zone}`}>
+                              {rec.evaluation.zoneLabel} · {rec.subtitle}
+                            </span>
+                          </span>
+                        </button>
+                        {onOpenReflex && (
+                          <button
+                            type="button"
+                            className="focus-link"
+                            style={{ alignSelf: 'flex-start', paddingLeft: 4 }}
+                            onClick={onOpenReflex}
+                          >
+                            Atau uji refleks spontan 60 detik →
+                          </button>
+                        )}
+                      </div>
+                    )
+                  }
+                  if (unitSceneMatch?.scene && onOpenScene) {
+                    return (
+                      <div style={{ width: '100%', textAlign: 'left', marginTop: 8 }}>
+                        <SceneBridgeCard
+                          scene={unitSceneMatch.scene}
+                          matchedWords={unitSceneMatch.matchedWords}
+                          buttonLabel="Coba di situasi nyata"
+                          pinyinFirst
+                          onOpenScene={onOpenScene}
+                        />
+                      </div>
+                    )
+                  }
+                  return null
+                })()}
                 <div className="hsk1-victory-actions">
                   {nextNodeId ? (
                     <button
@@ -1638,10 +1700,12 @@ export function Hsk1SessionOverlay({
             if (!step) return null
             if (step.kind === 'intro') {
               const decomp = decomposeHsk1Word(step.word)
+              const freqTier = frequencyTierOf(step.word.zh)
               return (
                 <div key={step.id} className="hsk1-stage-card hsk1-focus-center">
                   <span className="hsk1-step-tag">
                     GELOMBANG {step.waveIdx}/{step.totalWaves} · KENALI KATA BARU
+                    {freqTier === 'core500' ? ' · Inti harian' : freqTier === 'top1500' ? ' · Sering dipakai' : ''}
                   </span>
                   <div className="hsk1-hero-hanzi" lang="zh-CN">
                     {step.word.zh}
@@ -2326,9 +2390,13 @@ export function Hsk1SessionOverlay({
 
 export function Hsk1RecallOverlay({
   onOpenScene,
+  onOpenSong,
+  onOpenReflex,
   onClose,
 }: {
   onOpenScene?: (sceneId: string) => void
+  onOpenSong?: (songId: string) => void
+  onOpenReflex?: () => void
   onClose: () => void
 }) {
   const s = useStore()
@@ -2571,17 +2639,62 @@ export function Hsk1RecallOverlay({
             <p className="hsk1-victory-sub">
               <strong>{Object.keys(reviews).length} kata</strong> sudah dijadwalkan ulang otomatis (+{Math.max(20, xpGain)} XP).
             </p>
-            {recallSceneMatch?.scene && onOpenScene && (
-              <div style={{ width: '100%', textAlign: 'left', marginTop: 8 }}>
-                <SceneBridgeCard
-                  scene={recallSceneMatch.scene}
-                  matchedWords={recallSceneMatch.matchedWords}
-                  buttonLabel="Coba di situasi nyata"
-                  pinyinFirst
-                  onOpenScene={onOpenScene}
-                />
-              </div>
-            )}
+            {(() => {
+              const knownSet = buildKnownWordSet({ mastery: s.mastery, cards: s.cards, hsk1: progress }, 'renita')
+              const rec = recommendRealWorldInputForWords(
+                initialQueue.map((w) => w.zh),
+                knownSet,
+                'renita',
+              )
+              const canOpen =
+                rec && ((rec.kind === 'scene' && Boolean(onOpenScene)) || (rec.kind === 'song' && Boolean(onOpenSong)))
+              if (canOpen && rec) {
+                return (
+                  <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
+                    <button
+                      type="button"
+                      className="input-loop-rec"
+                      onClick={() => {
+                        if (rec.kind === 'scene') onOpenScene?.(rec.id)
+                        else onOpenSong?.(rec.id)
+                      }}
+                    >
+                      <span className="input-loop-rec-kicker">Langsung pakai di kehidupan nyata</span>
+                      <span className="input-loop-rec-main">
+                        <strong>{rec.title}</strong>
+                        <span className={`song-comp-label is-zone-${rec.evaluation.zone}`}>
+                          {rec.evaluation.zoneLabel} · {rec.subtitle}
+                        </span>
+                      </span>
+                    </button>
+                    {onOpenReflex && (
+                      <button
+                        type="button"
+                        className="focus-link"
+                        style={{ alignSelf: 'flex-start', paddingLeft: 4 }}
+                        onClick={onOpenReflex}
+                      >
+                        Atau uji refleks spontan 60 detik →
+                      </button>
+                    )}
+                  </div>
+                )
+              }
+              if (recallSceneMatch?.scene && onOpenScene) {
+                return (
+                  <div style={{ width: '100%', textAlign: 'left', marginTop: 8 }}>
+                    <SceneBridgeCard
+                      scene={recallSceneMatch.scene}
+                      matchedWords={recallSceneMatch.matchedWords}
+                      buttonLabel="Coba di situasi nyata"
+                      pinyinFirst
+                      onOpenScene={onOpenScene}
+                    />
+                  </div>
+                )
+              }
+              return null
+            })()}
             <div className="hsk1-victory-actions">
               <button type="button" className="hsk1-btn-3d-jade" onClick={onClose}>
                 Selesai ›

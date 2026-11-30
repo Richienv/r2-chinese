@@ -7,6 +7,13 @@ import type { Card, Rating } from './srs.ts'
 export const HSK1_STORAGE_KEY = 'yulu.hsk1.v1'
 export const HSK1_UPDATED_EVENT = 'yulu:hsk1-updated'
 
+export interface Hsk1DailyLogEntry {
+  newWords?: number
+  masteredWords?: number
+  cards?: number
+  lessons?: number
+}
+
 export interface Hsk1ProgressState {
   unitsDone: number[]
   provenWords: string[]
@@ -17,6 +24,7 @@ export interface Hsk1ProgressState {
   bestUnitScores: Record<string, number>
   nodeDone: Record<string, Hsk1NodeId[]>
   srsCards: Record<string, Card>
+  dailyLog?: Record<string, Hsk1DailyLogEntry>
   updatedAt: number
 }
 
@@ -62,6 +70,47 @@ function normalizeSrsCards(raw: unknown): Record<string, Card> {
   return out
 }
 
+function localDayKey(ms = Date.now()): string {
+  const d = new Date(ms)
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${m}-${day}`
+}
+
+function normalizeDailyLog(raw: unknown): Record<string, Hsk1DailyLogEntry> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: Record<string, Hsk1DailyLogEntry> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !v || typeof v !== 'object' || Array.isArray(v)) continue
+    const e = v as Partial<Hsk1DailyLogEntry>
+    out[k] = {
+      ...(typeof e.newWords === 'number' && e.newWords > 0 ? { newWords: Math.floor(e.newWords) } : {}),
+      ...(typeof e.masteredWords === 'number' && e.masteredWords > 0 ? { masteredWords: Math.floor(e.masteredWords) } : {}),
+      ...(typeof e.cards === 'number' && e.cards > 0 ? { cards: Math.floor(e.cards) } : {}),
+      ...(typeof e.lessons === 'number' && e.lessons > 0 ? { lessons: Math.floor(e.lessons) } : {}),
+    }
+  }
+  return out
+}
+
+function bumpHsk1Daily(
+  prevLog: Record<string, Hsk1DailyLogEntry> | undefined,
+  delta: Hsk1DailyLogEntry,
+  nowMs = Date.now(),
+): Record<string, Hsk1DailyLogEntry> {
+  const k = localDayKey(nowMs)
+  const prev = prevLog?.[k] ?? {}
+  return {
+    ...(prevLog ?? {}),
+    [k]: {
+      newWords: (prev.newWords ?? 0) + (delta.newWords ?? 0),
+      masteredWords: (prev.masteredWords ?? 0) + (delta.masteredWords ?? 0),
+      cards: (prev.cards ?? 0) + (delta.cards ?? 0),
+      lessons: (prev.lessons ?? 0) + (delta.lessons ?? 0),
+    },
+  }
+}
+
 export function normalizeHsk1Progress(raw: unknown): Hsk1ProgressState {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ...EMPTY_HSK1, bestUnitScores: {}, nodeDone: {}, srsCards: {} }
@@ -103,6 +152,7 @@ export function normalizeHsk1Progress(raw: unknown): Hsk1ProgressState {
       nodeDone[uk] = [...HSK1_NODE_ORDER]
     }
   }
+  const dailyLog = normalizeDailyLog(obj.dailyLog)
   return {
     unitsDone,
     provenWords,
@@ -125,6 +175,7 @@ export function normalizeHsk1Progress(raw: unknown): Hsk1ProgressState {
     bestUnitScores,
     nodeDone,
     srsCards: normalizeSrsCards(obj.srsCards),
+    ...(Object.keys(dailyLog).length > 0 ? { dailyLog } : {}),
     updatedAt:
       typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) ? Math.max(0, obj.updatedAt) : 0,
   }
@@ -219,18 +270,33 @@ export function recordHsk1SrsBatch(
 ): Hsk1ProgressState {
   const prev = readHsk1Progress()
   let nextCards = { ...prev.srsCards }
+  const prevProvenSet = new Set(prev.provenWords)
   const newlyProven: string[] = []
+  let newlyMetCount = 0
+  let newlyMasteredCount = 0
   for (const r of reviews) {
+    const hadCard = Boolean(nextCards[r.zh])
+    const wasProven = prevProvenSet.has(r.zh)
     const res = reviewHsk1Card(nextCards, r.zh, r.unit, r.rating, nowMs)
     nextCards = res.nextCards
+    if (!hadCard && !wasProven) newlyMetCount++
     if (r.rating === 'good' || r.rating === 'easy') {
       newlyProven.push(r.zh)
+      if (!wasProven) {
+        newlyMasteredCount++
+        prevProvenSet.add(r.zh)
+      }
     }
   }
   return writeHsk1Progress({
     ...prev,
     provenWords: newlyProven.length > 0 ? [...new Set([...prev.provenWords, ...newlyProven])] : prev.provenWords,
     srsCards: nextCards,
+    dailyLog: bumpHsk1Daily(
+      prev.dailyLog,
+      { newWords: newlyMetCount, masteredWords: newlyMasteredCount, cards: reviews.length },
+      nowMs,
+    ),
   })
 }
 
@@ -247,6 +313,8 @@ export function recordHsk1UnitResult(input: {
     scorePct >= 60 && !prev.unitsDone.includes(input.unit)
       ? [...prev.unitsDone, input.unit].sort((a, b) => a - b)
       : prev.unitsDone
+  const prevSet = new Set(prev.provenWords)
+  const addedProven = [...new Set(input.provenWords)].filter((w) => w && !prevSet.has(w))
   const provenWords = [...new Set([...prev.provenWords, ...input.provenWords])]
   const bestUnitScores = {
     ...prev.bestUnitScores,
@@ -262,6 +330,11 @@ export function recordHsk1UnitResult(input: {
     grammarPassed: prev.grammarPassed + Math.max(0, Math.round(input.grammarCorrectCount)),
     bestUnitScores,
     nodeDone: { ...prev.nodeDone, [unitKey]: nextNodes },
+    dailyLog: bumpHsk1Daily(prev.dailyLog, {
+      newWords: addedProven.length,
+      masteredWords: addedProven.length,
+      lessons: 1,
+    }),
   })
 }
 

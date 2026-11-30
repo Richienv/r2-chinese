@@ -21,7 +21,6 @@ import { matchesHanzi } from '../lib/mastery'
 import { buildRecallPromptContext } from '../lib/recallContext'
 import {
   getLearnerGraphSnapshot,
-  prioritizeWords,
   priorityScore,
   skippedWordsForRecall,
 } from '../lib/learnerGraph'
@@ -50,10 +49,14 @@ import {
   type Rating,
   type Skill,
 } from '../lib/srs'
-import { BOOK_STYLE, bookOf } from '../lib/recallPlan'
+import { BOOK_STYLE, bookOf, prioritizeRecallQueue } from '../lib/recallPlan'
+import { buildKnownWordSet, recommendRealWorldInputForWords } from '../lib/comprehensibleInput'
+import { useCoupleProfile } from '../lib/coupleProfile'
+import { readHsk1Progress } from '../lib/hsk1'
 import { findSceneForWord } from '../data/scenes/index.ts'
 import { evaluateSceneResponse } from '../lib/scenes'
-import { prefetch, speak, stopSpeech } from '../lib/speech'
+import '../styles/songs.css'
+import { prefetchQueue, speak, stopSpeech } from '../lib/speech'
 import { bundledDictionaryEntry } from '../lib/dictionary'
 import { playCombo, playComplete, playCorrect, playHint, playRate, playReveal, playWrong } from '../lib/sfx'
 import { useStagedReveal } from '../components/useStagedReveal'
@@ -131,7 +134,7 @@ export function selectRecallCandidates({
     const base = coreTrail.length
       ? coreTrail.filter((zh) => !cards[zh]?.baseline && !isWordComfortable(zh))
       : vocabIndex.map((w) => w.zh).filter(isCoreBookVocab).slice(0, QUEUE_SIZE)
-    return prioritizeWords(graph, base).slice(0, LOOKUP_POOL)
+    return prioritizeRecallQueue(base, { cards, graph }).slice(0, LOOKUP_POOL)
   }
   const dueList = dueCards(cardList)
     .map((c) => c.zh)
@@ -147,23 +150,28 @@ export function selectRecallCandidates({
     )
     .map((n) => n.label)
   const combined = [...new Set([...dueList, ...skippedList, ...weakGraphWords])]
-  return prioritizeWords(graph, combined).slice(0, LOOKUP_POOL)
+  return prioritizeRecallQueue(combined, { cards, graph }).slice(0, LOOKUP_POOL)
 }
 
 export function ReviewFlow({
   words,
   title,
   onClose,
+  onOpenScene,
+  onOpenSong,
   placement = false,
   initialMode,
 }: {
   words?: string[]
   title?: string
   onClose: () => void
+  onOpenScene?: (sceneId: string) => void
+  onOpenSong?: (songId: string) => void
   placement?: boolean
   initialMode?: 'reflex'
 }) {
   const store = useStore()
+  const { activeId } = useCoupleProfile()
   const graph = store.learnerGraph ?? getLearnerGraphSnapshot()
   const candidates = useMemo(
     () =>
@@ -359,8 +367,9 @@ export function ReviewFlow({
     cardStartedAt.current = Date.now()
     committed.current = false
     setAttemptId(crypto.randomUUID())
-    const next = list[index + 1]
-    if (next) prefetch(next)
+    // Proactively prefetch the next 3 upcoming recall words so audio plays instantaneously
+    const upcomingWords = list.slice(index + 1, index + 4).filter(Boolean)
+    if (upcomingWords.length > 0) prefetchQueue(upcomingWords)
     return () => {
       stopSpeech()
       recControllerRef.current?.dispose()
@@ -734,7 +743,15 @@ export function ReviewFlow({
             </div>
             <h1>{empty ? t('Nothing is due.') : t('Enough for today.')}</h1>
             {done && <p>{t('{n} words reviewed. Your next dates are saved.', { n: completed })}</p>}
-            {done && completed > 0 && <ReviewWin stats={stats} />}
+            {done && completed > 0 && (
+              <ReviewWin
+                stats={stats}
+                practicedWords={list}
+                memberId={activeId}
+                onOpenScene={onOpenScene}
+                onOpenSong={onOpenSong}
+              />
+            )}
             <button type="button" className="focus-primary focus-complete-btn" onClick={onClose}>
               {t('Back to learning')}
             </button>
@@ -1243,8 +1260,20 @@ export function ReviewFlow({
   )
 }
 
-/** The review ends with session proximity summary, Aman graduations, streak, and daily ring. */
-function ReviewWin({ stats }: { stats: SessionStats }) {
+/** The review ends with session proximity summary, Aman graduations, streak, daily ring, and 1 quiet real-context input suggestion. */
+function ReviewWin({
+  stats,
+  practicedWords,
+  memberId,
+  onOpenScene,
+  onOpenSong,
+}: {
+  stats: SessionStats
+  practicedWords: string[]
+  memberId: 'richie' | 'renita'
+  onOpenScene?: (sceneId: string) => void
+  onOpenSong?: (songId: string) => void
+}) {
   const store = useStore()
   const [burst, setBurst] = useState(0)
   useEffect(() => {
@@ -1254,6 +1283,22 @@ function ReviewWin({ stats }: { stats: SessionStats }) {
   }, [])
   const goal = store.today.cards / DAILY_GOAL
   const avgScore = stats.gradedCount > 0 ? Math.round(stats.totalScore / stats.gradedCount) : 100
+  const realWorldRec = useMemo(() => {
+    const knownSet = buildKnownWordSet(
+      {
+        mastery: store.mastery,
+        cards: store.cards,
+        hsk1: memberId === 'renita' ? readHsk1Progress() : null,
+      },
+      memberId,
+    )
+    return recommendRealWorldInputForWords(practicedWords, knownSet, memberId)
+  }, [practicedWords, store.mastery, store.cards, memberId])
+
+  const canOpenRec =
+    realWorldRec &&
+    ((realWorldRec.kind === 'scene' && Boolean(onOpenScene)) ||
+      (realWorldRec.kind === 'song' && Boolean(onOpenSong)))
 
   return (
     <div className="focus-win-stack">
@@ -1290,6 +1335,24 @@ function ReviewWin({ stats }: { stats: SessionStats }) {
           </span>
         </span>
       </div>
+      {canOpenRec && realWorldRec && (
+        <button
+          type="button"
+          className="input-loop-rec"
+          onClick={() => {
+            if (realWorldRec.kind === 'scene') onOpenScene?.(realWorldRec.id)
+            else onOpenSong?.(realWorldRec.id)
+          }}
+        >
+          <span className="input-loop-rec-kicker">Langsung pakai di kehidupan nyata</span>
+          <span className="input-loop-rec-main">
+            <strong>{realWorldRec.title}</strong>
+            <span className={`song-comp-label is-zone-${realWorldRec.evaluation.zone}`}>
+              {realWorldRec.evaluation.zoneLabel} · {realWorldRec.subtitle}
+            </span>
+          </span>
+        </button>
+      )}
     </div>
   )
 }

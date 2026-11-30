@@ -2,6 +2,7 @@ import type { ExerciseStep } from './exercises'
 import { buildRecheck } from './dialogue-check'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { isValidChineseExample, registerExamples, registerVocab, type Example } from './content'
+import { frequencyWeightOf } from './frequencyRank.ts'
 import { getLang, t } from './i18n.ts'
 import { applyOverlay, type Overlay } from './localize'
 import type { TeachPhase, WordHook } from './teach'
@@ -96,10 +97,17 @@ export function wordChunksForChapter(ch: KerjaChapter): KerjaWordNode[] {
   return Array.from({ length: count }, (_, i) => `w${i}` as KerjaWordNode)
 }
 
+function orderKerjaWords(words: readonly KerjaWord[]): KerjaWord[] {
+  return [...words]
+    .map((word, index) => ({ word, index, weight: frequencyWeightOf(word.zh) }))
+    .sort((a, b) => (b.weight - a.weight) || (a.index - b.index))
+    .map((entry) => entry.word)
+}
+
 export function wordsForNode(ch: KerjaChapter, node: KerjaNode): KerjaWord[] {
   if (!isKerjaWordNode(node)) return []
   const start = wordChunkIndex(node) * WORDS_PER_SITTING
-  return ch.words.slice(start, start + WORDS_PER_SITTING)
+  return orderKerjaWords(ch.words).slice(start, start + WORDS_PER_SITTING)
 }
 
 export function isKerjaNode(node: string): node is KerjaNode {
@@ -374,10 +382,11 @@ export function buildKerjaSteps(chapterIndex: number, node: KerjaNode): KerjaSes
       if (draft.filter((step) => step.kind === 'produce').length >= 2) break
     }
   } else if (node === 'wrap') {
-    for (const w of ch.words.filter((w) => w.zh.trim() && w.en.trim())) {
+    const orderedWords = orderKerjaWords(ch.words)
+    for (const w of orderedWords.filter((w) => w.zh.trim() && w.en.trim())) {
       draft.push({ kind: 'recall', id: `wrap:recall:${w.zh}`, word: toVocab(w), n: 0, of: 0 })
     }
-    for (const [i, q] of simpleVocabQuiz(ch.words, 4).entries()) {
+    for (const [i, q] of simpleVocabQuiz(orderedWords, 4).entries()) {
       draft.push({
         kind: 'quiz',
         id: `wrap:v:${i}:${q.answer}`,

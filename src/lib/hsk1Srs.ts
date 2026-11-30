@@ -2,6 +2,7 @@
 // Pure zero-DOM module reusing ./srs.ts (FSRS-6) so laptop & iPhone sync identically.
 import type { Hsk1Word } from '../data/hsk1.ts'
 import { HSK1_CHAR_BREAKDOWN, HSK1_RADICALS } from '../data/hsk1Strokes.ts'
+import { frequencyWeightOf } from './frequencyRank.ts'
 import { DAY, dueCards, newCard, recallChance, schedule, type Card, type Rating } from './srs.ts'
 
 export const HSK1_NODE_ORDER = ['kenali', 'goresan', 'dengar', 'kalimat', 'bos'] as const
@@ -206,36 +207,38 @@ export function selectHsk1RecallQueue(
     picked.push(word)
   }
 
-  // 1. Overdue / due FSRS cards ranked by lowest retrievability first
+  // 1. Overdue / due FSRS cards ranked by lowest retrievability × spoken frequency
   const dueScored = Object.values(srsCards ?? {})
     .filter((c) => Number.isFinite(c.due) && c.due <= nowMs)
-    .map((c) => ({ card: c, chance: recallChance(c, nowMs) ?? 0 }))
-    .sort((a, b) => a.chance - b.chance || a.card.due - b.card.due)
+    .map((c) => ({ card: c, chance: recallChance(c, nowMs) ?? 0, freq: frequencyWeightOf(c.zh) }))
+    .sort((a, b) => a.chance - b.chance || b.freq - a.freq || a.card.due - b.card.due)
 
   for (const item of dueScored) {
     if (picked.length >= limit) break
     pushWord(item.card.zh)
   }
 
-  // 2. Weak / lowest-retention reviewed FSRS cards
+  // 2. Weak / lowest-retention reviewed FSRS cards boosted by spoken frequency
   const weakScored = Object.values(srsCards ?? {})
     .filter((c) => !seen.has(c.zh))
-    .map((c) => ({ card: c, chance: recallChance(c, nowMs) ?? 0.5 }))
-    .sort((a, b) => a.chance - b.chance)
+    .map((c) => ({ card: c, chance: recallChance(c, nowMs) ?? 0.5, freq: frequencyWeightOf(c.zh) }))
+    .sort((a, b) => a.chance - b.chance || b.freq - a.freq)
 
   for (const item of weakScored) {
     if (picked.length >= limit) break
     pushWord(item.card.zh)
   }
 
-  // 3. Proven words not yet in FSRS map
-  for (const zh of provenWords ?? []) {
+  // 3. Proven words not yet in FSRS map (highest spoken frequency first)
+  const sortedProven = [...(provenWords ?? [])].sort((a, b) => frequencyWeightOf(b) - frequencyWeightOf(a))
+  for (const zh of sortedProven) {
     if (picked.length >= limit) break
     pushWord(zh)
   }
 
-  // 4. Starter fallback if user is brand new
-  for (const word of allWords) {
+  // 4. Starter fallback ordered by spoken frequency
+  const freqStarter = [...allWords].sort((a, b) => frequencyWeightOf(b.zh) - frequencyWeightOf(a.zh))
+  for (const word of freqStarter) {
     if (picked.length >= limit) break
     pushWord(word.zh)
   }

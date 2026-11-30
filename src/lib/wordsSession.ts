@@ -12,6 +12,7 @@ import {
   type Example,
 } from './content'
 import { buildRecheck } from './dialogue-check'
+import { frequencyWeightOf } from './frequencyRank.ts'
 import { t } from './i18n.ts'
 import { clozeQuestion, sentenceQuestions, vocabQuestions, type Question } from './quiz'
 import { wordHook, type TeachPhase, type WordHook } from './teach'
@@ -50,8 +51,16 @@ export function sessionExample(zh: string, lesson?: number): Example | null {
   return exampleFor(zh, lesson)
 }
 
+/** Order words so highest-frequency spoken Mandarin words appear first (stable tie-break). */
+function sortBySpokenFrequency<T extends { zh: string }>(words: readonly T[]): T[] {
+  return [...words]
+    .map((word, index) => ({ word, index, weight: frequencyWeightOf(word.zh) }))
+    .sort((a, b) => (b.weight - a.weight) || (a.index - b.index))
+    .map((entry) => entry.word)
+}
+
 export function teachVocab(lesson: number): Vocab[] {
-  return teachableVocab(getLesson(lesson))
+  return sortBySpokenFrequency(teachableVocab(getLesson(lesson)))
 }
 
 export function isSessionOpen(lesson: number, node: PathNode): boolean {
@@ -299,7 +308,7 @@ function buildWrapSteps(lesson: number): SessionStep[] {
     })
   }
 
-  const words = teachableVocab(bookLesson)
+  const words = teachVocab(lesson)
   for (const word of words) {
     draft.push({ kind: 'recall', id: `wrap:recall:${word.zh}`, word, n: 0, of: 0 })
   }

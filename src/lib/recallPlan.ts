@@ -1,4 +1,10 @@
 import type { Rating } from './srs.ts'
+import { rankWordsByPriority, type PriorityContext } from './frequencyRank.ts'
+
+/** Rank recall candidates by FSRS due urgency × spoken frequency × real-context occurrences. */
+export function prioritizeRecallQueue(words: readonly string[], ctx: PriorityContext = {}): string[] {
+  return rankWordsByPriority(words, ctx)
+}
 
 /** Card lessons are offset per book: HSK 4 as is, Kerja + 1000, 汉语教程 + 3000. */
 export type Book = 'hsk' | 'kerja' | 'jiaocheng'

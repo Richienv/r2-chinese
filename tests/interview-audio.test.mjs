@@ -127,5 +127,6 @@ test('unmapped text keeps the existing neural/browser fallback instead of playin
   played.length = 0; fetched.length = 0
   assert.equal(await audio.speak('这句测试没有收录在任何课程音频里面。'), false)
   assert.equal(played.length, 0)
-  assert.equal(fetched.filter(url => url.startsWith('/api/tts')).length, 1)
+  // 1 initial attempt + 2 resilience retries in audioResponse() before falling back
+  assert.equal(fetched.filter(url => url.startsWith('/api/tts')).length, 3)
 })

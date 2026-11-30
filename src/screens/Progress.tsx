@@ -4,7 +4,9 @@ import { graphSummary } from '../lib/learnerGraph'
 import '../styles/usability.css'
 import { useEffect, useMemo, useState } from 'react'
 import { CoupleComparePanel } from '../components/CoupleComparePanel'
-import { CardsIcon, ChevronDown, SparklesIcon, TrendingUpIcon, UsersIcon } from '../components/Icons'
+import { DailyProgressChart } from '../components/DailyProgressChart'
+import { GoalRing } from '../components/TodayHud'
+import { BookIcon, CardsIcon, ChevronDown, SparklesIcon, UsersIcon } from '../components/Icons'
 import { MasteryTracker } from '../components/MasteryTracker'
 import { MemberBadge } from '../components/MemberBadge'
 import { StudyMusic } from '../components/StudyMusic'
@@ -24,7 +26,12 @@ import { HSK1_UNITS } from '../data/hsk1'
 import { getHsk1MemorySummary, HSK1_NODE_ORDER } from '../lib/hsk1Srs'
 import { readHsk1Progress, subscribeHsk1Progress, type Hsk1ProgressState } from '../lib/hsk1'
 import { getLesson, isCoreBookVocab, lessons, lookup } from '../lib/content'
-import { computeCategoryBreakdown, computeDailyComparison } from '../lib/progressAnalytics'
+import { buildKnownWordSet } from '../lib/comprehensibleInput'
+import {
+  computeCategoryBreakdown,
+  computeDailyProgressModel,
+  type ProgressRangeId,
+} from '../lib/progressAnalytics'
 import { COURSE_META } from '../lib/course'
 import { readHistory, type HistoryCourse, type HistoryEvent } from '../lib/history'
 import { getLang, t } from '../lib/i18n'
@@ -309,6 +316,7 @@ export function Progress({
   const s = useStore()
   const { activeId, member } = useCoupleProfile()
   const [showHistory, setShowHistory] = useState(false)
+  const [chartRange, setChartRange] = useState<ProgressRangeId>('14d')
   const [syncTick, setSyncTick] = useState(0)
   const [beastPrefs, setBeastPrefs] = useState(readBeastPrefs)
   const [hsk1Progress, setHsk1Progress] = useState(readHsk1Progress)
@@ -325,10 +333,6 @@ export function Progress({
       unsubHsk1()
     }
   }, [])
-  const dailyComparison = useMemo(
-    () => computeDailyComparison(s.log, dayKey(), Date.now()),
-    [s.log, syncTick],
-  )
   const isHsk1Track = member.track === 'hsk1'
   const categoryBreakdown = useMemo(() => {
     if (isHsk1Track) {
@@ -339,7 +343,6 @@ export function Progress({
     }
     return computeCategoryBreakdown(s.mastery, [], (zh) => lookup(zh)?.pos)
   }, [isHsk1Track, s.mastery, hsk1Progress.provenWords, syncTick])
-  const max7DayCards = Math.max(DAILY_GOAL, ...dailyComparison.series7Days.map((p) => p.cards))
   const due = dueCards(s.cardList).filter((c) => isCoreBookVocab(c.zh))
   const hardWords = recommendedWords(
     s,
@@ -351,11 +354,22 @@ export function Progress({
     s.learnerGraph,
   )
   const graphInfo = useMemo(() => graphSummary(s.learnerGraph), [s.learnerGraph])
-  const todayProgress = Math.min(100, Math.round((s.today.cards / DAILY_GOAL) * 100))
 
   const hsk1Memory = useMemo(
     () => getHsk1MemorySummary(hsk1Progress.srsCards, hsk1Progress.provenWords),
     [hsk1Progress.srsCards, hsk1Progress.provenWords],
+  )
+  const knownWordSet = useMemo(
+    () =>
+      buildKnownWordSet(
+        {
+          mastery: s.mastery,
+          cards: s.cards,
+          hsk1: isHsk1Track ? hsk1Progress : null,
+        },
+        activeId,
+      ),
+    [s.mastery, s.cards, isHsk1Track, hsk1Progress, activeId],
   )
   const courses = useMemo(() => {
     if (isHsk1Track) {
@@ -378,6 +392,21 @@ export function Progress({
         isHsk1Track ? event.course === 'hsk1' : !['magang', 'interview', 'jiayin'].includes(event.course),
       ),
     [isHsk1Track, s.pathDone, s.log, s.xp, s.cards, syncTick],
+  )
+  const dailyProgressModel = useMemo(
+    () =>
+      computeDailyProgressModel({
+        log: s.log,
+        mastery: s.mastery,
+        cards: s.cards,
+        hsk1Progress: isHsk1Track ? hsk1Progress : null,
+        history,
+        knownWords: knownWordSet,
+        isHsk1Track,
+        todayKey: dayKey(),
+        range: chartRange,
+      }),
+    [s.log, s.mastery, s.cards, isHsk1Track, hsk1Progress, history, knownWordSet, chartRange, syncTick],
   )
   const beastEval = useMemo(
     () =>
@@ -414,6 +443,9 @@ export function Progress({
   const visibleHistory = showHistory ? history : history.slice(0, 5)
 
   const effectiveDueCount = isHsk1Track ? hsk1Memory.dueCount : due.length
+  const hasCoreCards = isHsk1Track
+    ? hsk1Memory.totalTracked > 0
+    : s.cardList.some((c) => isCoreBookVocab(c.zh))
   const nextAction = progressAction(effectiveDueCount, isHsk1Track ? 0 : hardWords.length)
   function startReview() {
     if (isHsk1Track) {
@@ -434,148 +466,54 @@ export function Progress({
 
   return (
     <div className="stack-page progress-page">
-      <header className="progress-header">
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-            <div className="progress-eyebrow">{t('YOUR LEARNING, OVER TIME')}</div>
+      <header className="progress-header" style={{ paddingBottom: 4 }}>
+        <div style={{ width: '100%' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <h1 className="h2" style={{ margin: 0 }}>{t('Progress')}</h1>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <StudyMusic compact />
               <MemberBadge compact />
             </div>
           </div>
-          <h1 className="h2">{t('Progress')}</h1>
-          <div className="sub">
-            {t('Your practice, memory, and completed lessons.')}
-          </div>
         </div>
-
       </header>
 
-      <section className="progress-focus" aria-labelledby="progress-focus-title">
-        <div className="progress-focus-copy">
-          <span className="progress-focus-kicker">{t('TODAY’S PRACTICE')}</span>
-          <h2 id="progress-focus-title">{t('One session at a time.')}</h2>
-          <p>
-            {s.today.cards >= DAILY_GOAL
-              ? t(
-                  '{n} practice steps. Daily goal complete.',
-                  { n: s.today.cards },
-                )
-              : t(
-                  '{n} of {goal} practice steps today.',
-                  { n: s.today.cards, goal: DAILY_GOAL },
-                )}
-          </p>
-          <button
-            className="btn progress-focus-button"
-            type="button"
-            onClick={startReview}
-          >
-            {reviewLabel}
-            <span aria-hidden="true">→</span>
-          </button>
-          <span className="progress-focus-note">
-            {effectiveDueCount
-              ? t('{n} ready to revisit', { n: effectiveDueCount })
-              : !isHsk1Track && hardWords.length
-                ? t('{n} words are asking for another try', { n: hardWords.length })
-                : (isHsk1Track ? hsk1Memory.totalTracked > 0 : s.cardList.some((c) => isCoreBookVocab(c.zh)))
-                  ? t('All caught up. Continue a lesson when you feel like it.')
-                  : t('Start with a lesson you like.')}
-          </span>
-        </div>
-        <div
-          className="progress-focus-meter"
-          style={{ '--today-progress': `${todayProgress}%` } as React.CSSProperties}
-          aria-label={t('{n} practice steps today', { n: s.today.cards })}
-        >
-          <div className="progress-focus-meter-core">
-            <strong>{s.today.cards}</strong>
+      {/* Slim, calm 1-row daily strip so the R2 Fit daily chart is immediately visible on mobile */}
+      <section className="progress-today-strip" aria-label="Latihan hari ini">
+        <div className="progress-today-strip-left">
+          <GoalRing value={s.today.cards / DAILY_GOAL} size={40} stroke={4.5} />
+          <div className="progress-today-strip-copy">
+            <strong>
+              {s.today.cards}/{DAILY_GOAL} langkah · {s.streak} hari
+            </strong>
             <span>
-              {s.today.cards >= DAILY_GOAL ? t('goal reached') : t('of {goal} goal', { goal: DAILY_GOAL })}
+              {effectiveDueCount
+                ? `${effectiveDueCount} kata siap diulang`
+                : !isHsk1Track && hardWords.length
+                  ? `${hardWords.length} kata butuh latihan lagi`
+                  : hasCoreCards
+                    ? t('All caught up. Continue a lesson when you feel like it.')
+                    : t('Start with a lesson you like.')}
             </span>
-            <small>{t('practice steps')}</small>
           </div>
         </div>
+        <button className="progress-today-strip-cta" type="button" onClick={startReview}>
+          <span>{effectiveDueCount ? 'Ulang sekarang' : reviewLabel}</span>
+          <span aria-hidden="true">→</span>
+        </button>
       </section>
 
-      <details className="progress-activity-details">
-        <summary>
-          <span className="progress-fold-title">
-            <TrendingUpIcon size={17} />
-            <span>{t('Practice over time')}</span>
-          </span>
-          <span className="progress-fold-meta">
-            Kemarin {dailyComparison.yesterdayCards} · Hari ini {dailyComparison.todayCards} ▾
-          </span>
-        </summary>
-        <div className="progress-fold-body">
-          <section className="progress-stats" aria-label={t('Learning totals')}>
-            <Glance value={s.streak} label={t('day streak')} detail={t('show up again')} />
-            <Glance value={beastEval.spiritPower} label="XP Evolusi" detail="total poin belajar" />
-            <Glance
-              value={isHsk1Track ? hsk1Progress.provenWords.length : s.learningTrail.length}
-              label={t('words met')}
-              detail={t('kept in your trail')}
-            />
-          </section>
+      {/* Main R2 Fit-style "Hari per hari" interactive multi-line chart */}
+      <DailyProgressChart
+        model={dailyProgressModel}
+        range={chartRange}
+        onRangeChange={setChartRange}
+        memberId={activeId}
+      />
 
-          <div className="progress-section-heading">
-            <div>
-              <div className="progress-eyebrow">PROGRES HARIAN · KEMARIN VS HARI INI</div>
-              <h2>Perbandingan & Tren 7 Hari</h2>
-            </div>
-            <span
-              className={`progress-delta-pill${
-                dailyComparison.deltaCards > 0
-                  ? ' is-up'
-                  : dailyComparison.deltaCards < 0
-                    ? ' is-down'
-                    : ''
-              }`}
-            >
-              {dailyComparison.deltaCards > 0
-                ? `+${dailyComparison.deltaCards} vs kemarin`
-                : dailyComparison.deltaCards < 0
-                  ? `${dailyComparison.deltaCards} vs kemarin`
-                  : 'Sama dengan kemarin'}
-            </span>
-          </div>
-
-          <div className="progress-yday-today">
-            <div className="progress-yday-box">
-              <small>Kemarin</small>
-              <strong>{dailyComparison.yesterdayCards}</strong>
-              <span>langkah · {dailyComparison.yesterdayLessons} sesi</span>
-            </div>
-            <div className="progress-yday-box is-today">
-              <small>Hari Ini</small>
-              <strong>{dailyComparison.todayCards}</strong>
-              <span>langkah · {dailyComparison.todayLessons} sesi</span>
-            </div>
-          </div>
-
-          <div className="progress-trend-bars" role="img" aria-label="Grafik 7 hari belajar">
-            {dailyComparison.series7Days.map((pt) => {
-              const hPct = pt.cards > 0 ? Math.max(14, Math.round((pt.cards / max7DayCards) * 100)) : 6
-              return (
-                <div
-                  key={pt.key}
-                  className={`progress-trend-col${pt.isToday ? ' is-today' : ''}${pt.cards > 0 ? ' is-active' : ''}`}
-                >
-                  <span className="progress-trend-num">{pt.cards || '0'}</span>
-                  <div className="progress-trend-track">
-                    <i style={{ height: `${hPct}%` }} />
-                  </div>
-                  <span className="progress-trend-lbl">{pt.label}</span>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      </details>
-
-      <details className="progress-fold">
+      {/* Unified calm disclosure list (airy, hairline-separated, zero stacked heavy boxes) */}
+      <div className="progress-quiet-list">
+        <details className="progress-fold">
         <summary>
           <span className="progress-fold-title">
             <CardsIcon size={17} />
@@ -635,21 +573,21 @@ export function Progress({
             </div>
             {isHsk1Track ? (
               <div className="progress-hsk1-memory-grid" aria-label="Ringkasan Memori FSRS-6 HSK 1">
-                <Glance
-                  value={hsk1Memory.totalTracked}
-                  label="kata dilacak"
-                  detail={`dari ${HSK1_WORD_SET.size} kata HSK 1`}
-                />
-                <Glance
-                  value={hsk1Memory.strongCount}
-                  label="kata kuat"
-                  detail="diingat stabil"
-                />
-                <Glance
-                  value={hsk1Memory.dueCount}
-                  label="jatuh tempo"
-                  detail="siap disegarkan"
-                />
+                <div className="progress-glance-cell">
+                  <div className="progress-glance-value">{hsk1Memory.totalTracked}</div>
+                  <div className="progress-glance-label">kata dilacak</div>
+                  <div className="progress-glance-detail">{`dari ${HSK1_WORD_SET.size} kata HSK 1`}</div>
+                </div>
+                <div className="progress-glance-cell">
+                  <div className="progress-glance-value">{hsk1Memory.strongCount}</div>
+                  <div className="progress-glance-label">kata kuat</div>
+                  <div className="progress-glance-detail">diingat stabil</div>
+                </div>
+                <div className="progress-glance-cell">
+                  <div className="progress-glance-value">{hsk1Memory.dueCount}</div>
+                  <div className="progress-glance-label">jatuh tempo</div>
+                  <div className="progress-glance-detail">siap disegarkan</div>
+                </div>
                 <div className="progress-glance-cell">
                   <div className="progress-glance-value">{hsk1Memory.avgRetentionPct}%</div>
                   <div className="progress-glance-label">retensi</div>
@@ -809,123 +747,117 @@ export function Progress({
         </div>
       </details>
 
-      <section className="card progress-section progress-courses-section">
-        <div className="progress-section-heading">
-          <div>
-            <div className="progress-eyebrow">{t('YOUR CURRICULUM')}</div>
-            <h2>{t('Every path, at a glance')}</h2>
-          </div>
-          <span className="progress-course-total">{t('{n} paths', { n: courses.length })}</span>
-        </div>
-        <p className="progress-section-sub">
-          {t('Open a path to see the units and stages you have already completed.')}
-        </p>
-        <div className="progress-courses">
-          {courses.map((c) => (
-            <details key={c.name} className="progress-course">
-              <summary>
-                <div className="progress-course-summary">
-                  <div className="progress-course-head">
-                    <span className="progress-course-name">{c.name}</span>
-                    <span className="progress-course-count">
-                      {t('{done} / {total} units', {
-                        done: c.units.filter((u) => u.done).length,
-                        total: c.units.length,
-                      })}
-                    </span>
-                  </div>
-                  <div className="progress-course-bar">
-                    <i
-                      style={{
-                        width: `${c.stepsTotal ? Math.round((c.stepsDone / c.stepsTotal) * 100) : 0}%`,
-                      }}
-                    />
-                  </div>
-                  <div className="progress-course-foot">
-                    <span>
-                      {t('{done} of {total} learning stages', { done: c.stepsDone, total: c.stepsTotal })}
-                    </span>
-                    <span>{c.stepsTotal ? Math.round((c.stepsDone / c.stepsTotal) * 100) : 0}%</span>
-                  </div>
-                </div>
-                <span className="progress-course-chevron" aria-hidden="true">
-                  <ChevronDown size={16} />
-                </span>
-              </summary>
-              <div className="progress-lesson-list">
-                {c.units.length === 0 ? (
-                  <div className="progress-empty">{t('No lessons loaded yet.')}</div>
-                ) : (
-                  c.units.map((u) => (
-                    <div key={u.key} className="progress-lesson" data-done={u.done ? 'true' : 'false'}>
-                      <span className="progress-lesson-mark" aria-hidden>
-                        {u.done ? '✓' : '○'}
-                      </span>
-                      <span className="progress-lesson-title">{u.title}</span>
-                      <span className="progress-lesson-count">
-                        {t('{done}/{total} stages', { done: u.sittingsDone, total: u.sittingsTotal })}
+      <details className="progress-fold">
+        <summary>
+          <span className="progress-fold-title">
+            <BookIcon size={17} />
+            <span>{t('Every path, at a glance')}</span>
+          </span>
+          <span className="progress-fold-meta">
+            {t('{n} paths', { n: courses.length })} ▾
+          </span>
+        </summary>
+        <div className="progress-fold-body">
+          <div className="progress-courses">
+            {courses.map((c) => (
+              <details key={c.name} className="progress-course">
+                <summary>
+                  <div className="progress-course-summary">
+                    <div className="progress-course-head">
+                      <span className="progress-course-name">{c.name}</span>
+                      <span className="progress-course-count">
+                        {t('{done} / {total} units', {
+                          done: c.units.filter((u) => u.done).length,
+                          total: c.units.length,
+                        })}
                       </span>
                     </div>
-                  ))
-                )}
-              </div>
-            </details>
-          ))}
-        </div>
-        <button className="progress-secondary-action" type="button" onClick={onLearn}>
-          {t('Open learning paths')} <span aria-hidden="true">→</span>
-        </button>
-      </section>
-
-      <section className="card progress-section">
-        <div className="progress-section-heading progress-history-heading">
-          <div>
-            <div className="progress-eyebrow">{t('SMALL STEPS ADD UP')}</div>
-            <h2>{t('Recent activity')}</h2>
-          </div>
-          {history.length > 0 && (
-            <span className="progress-course-total">{t('{n} entries', { n: history.length })}</span>
-          )}
-        </div>
-        {history.length === 0 ? (
-          <p className="progress-empty">
-            {t('Your lessons, drills, and recall attempts will build a timeline here.')}
-          </p>
-        ) : (
-          <div className="progress-history">
-            {visibleHistory.map((ev, i) => (
-              <div
-                key={`${ev.t}-${ev.course}-${ev.kind}-${ev.lesson}-${ev.node ?? ''}-${i}`}
-                className="progress-history-item"
-              >
-                <div className="progress-history-main">{historyHeadline(ev)}</div>
-                <div className="progress-history-time">{formatWhen(ev.t)}</div>
-                <div className="progress-history-meta">{historyDetail(ev)}</div>
-              </div>
+                    <div className="progress-course-bar">
+                      <i
+                        style={{
+                          width: `${c.stepsTotal ? Math.round((c.stepsDone / c.stepsTotal) * 100) : 0}%`,
+                        }}
+                      />
+                    </div>
+                    <div className="progress-course-foot">
+                      <span>
+                        {t('{done} of {total} learning stages', { done: c.stepsDone, total: c.stepsTotal })}
+                      </span>
+                      <span>{c.stepsTotal ? Math.round((c.stepsDone / c.stepsTotal) * 100) : 0}%</span>
+                    </div>
+                  </div>
+                  <span className="progress-course-chevron" aria-hidden="true">
+                    <ChevronDown size={16} />
+                  </span>
+                </summary>
+                <div className="progress-lesson-list">
+                  {c.units.length === 0 ? (
+                    <div className="progress-empty">{t('No lessons loaded yet.')}</div>
+                  ) : (
+                    c.units.map((u) => (
+                      <div key={u.key} className="progress-lesson" data-done={u.done ? 'true' : 'false'}>
+                        <span className="progress-lesson-mark" aria-hidden>
+                          {u.done ? '✓' : '○'}
+                        </span>
+                        <span className="progress-lesson-title">{u.title}</span>
+                        <span className="progress-lesson-count">
+                          {t('{done}/{total} stages', { done: u.sittingsDone, total: u.sittingsTotal })}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </details>
             ))}
           </div>
-        )}
-        {history.length > 5 && (
-          <button
-            className="progress-secondary-action"
-            type="button"
-            onClick={() => setShowHistory((value) => !value)}
-          >
-            {showHistory ? t('Show recent only') : t('See all {n} moments', { n: history.length })}{' '}
-            <span aria-hidden="true">{showHistory ? '↑' : '→'}</span>
+          <button className="progress-secondary-action" type="button" onClick={onLearn} style={{ marginTop: 10 }}>
+            {t('Open learning paths')} <span aria-hidden="true">→</span>
           </button>
-        )}
-      </section>
-    </div>
-  )
-}
+        </div>
+      </details>
 
-function Glance({ value, label, detail }: { value: number; label: string; detail: string }) {
-  return (
-    <div className="progress-glance-cell">
-      <div className="progress-glance-value">{value.toLocaleString()}</div>
-      <div className="progress-glance-label">{label}</div>
-      <div className="progress-glance-detail">{detail}</div>
+      <details className="progress-activity-details">
+        <summary>
+          <span className="progress-fold-title">
+            <BookIcon size={17} />
+            <span>{t('Recent activity')}</span>
+          </span>
+          <span className="progress-fold-meta">
+            {history.length > 0 ? `${t('{n} entries', { n: history.length })} ▾` : 'Belum ada ▾'}
+          </span>
+        </summary>
+        <div className="progress-fold-body">
+          {history.length === 0 ? (
+            <p className="progress-empty">
+              {t('Your lessons, drills, and recall attempts will build a timeline here.')}
+            </p>
+          ) : (
+            <div className="progress-history">
+              {visibleHistory.map((ev, i) => (
+                <div
+                  key={`${ev.t}-${ev.course}-${ev.kind}-${ev.lesson}-${ev.node ?? ''}-${i}`}
+                  className="progress-history-item"
+                >
+                  <div className="progress-history-main">{historyHeadline(ev)}</div>
+                  <div className="progress-history-time">{formatWhen(ev.t)}</div>
+                  <div className="progress-history-meta">{historyDetail(ev)}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          {history.length > 5 && (
+            <button
+              className="progress-secondary-action"
+              type="button"
+              onClick={() => setShowHistory((value) => !value)}
+            >
+              {showHistory ? t('Show recent only') : t('See all {n} moments', { n: history.length })}{' '}
+              <span aria-hidden="true">{showHistory ? '↑' : '→'}</span>
+            </button>
+          )}
+        </div>
+      </details>
+      </div>
     </div>
   )
 }

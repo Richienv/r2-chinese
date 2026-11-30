@@ -40,8 +40,8 @@ export const COURSE_META: Record<CourseId, { id: CourseId; title: string; titleZ
     },
     jiaocheng: {
       id: 'jiaocheng',
-      title: 'Jiaocheng 2',
-      titleZh: '汉语教程 · 第二册',
+      title: 'HSK 2–3 · Jiaocheng',
+      titleZh: '汉语教程 · 第二册 (HSK 2–3)',
       blurb: t('Book 2, part 1 and part 2'),
     },
     magang: {
@@ -87,6 +87,21 @@ export function readCourse(
 }
 
 const ENTERED_KEY = 'yulu.course-entered.v1'
+const JIAOCHENG_LEVEL_KEY = 'yulu.jiaocheng-level.v1'
+
+export type JiaochengLevelFilter = 'all' | 'hsk2' | 'hsk3'
+
+export function readJiaochengLevel(
+  storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage,
+): JiaochengLevelFilter {
+  try {
+    const raw = storage?.getItem(JIAOCHENG_LEVEL_KEY)
+    if (raw === 'hsk2' || raw === 'hsk3' || raw === 'all') return raw
+  } catch {
+    /* ignore */
+  }
+  return 'all'
+}
 
 /** True once the learner has picked a course themselves (the default course is saved on first load). */
 function hasSavedCourse(): boolean {
@@ -102,7 +117,10 @@ interface CourseStore {
   course: CourseId
   /** False until the learner picks a course on the opening page. */
   entered: boolean
-  setCourse: (id: CourseId) => void
+  /** Active HSK 2 / HSK 3 slice inside Jiaocheng 2. */
+  jiaochengLevel: JiaochengLevelFilter
+  setCourse: (id: CourseId, level?: JiaochengLevelFilter) => void
+  setJiaochengLevel: (level: JiaochengLevelFilter) => void
   leaveCourse: () => void
 }
 
@@ -112,6 +130,7 @@ export function CourseProvider({ children }: { children: ReactNode }) {
   const [course, setCourseState] = useState<CourseId>(() => readCourse())
   // A returning learner opens straight on their last course: one tap less every morning.
   const [entered, setEntered] = useState(() => hasSavedCourse())
+  const [jiaochengLevel, setJiaochengLevelState] = useState<JiaochengLevelFilter>(() => readJiaochengLevel())
 
   useEffect(() => {
     const persistedCourse: CourseId = getActiveCoupleId() === 'renita' ? 'hsk1' : course
@@ -127,6 +146,7 @@ export function CourseProvider({ children }: { children: ReactNode }) {
     const syncCourse = () => {
       setCourseState(readCourse())
       setEntered(hasSavedCourse())
+      setJiaochengLevelState(readJiaochengLevel())
     }
     window.addEventListener('yulu:cloud-hydrated', syncCourse)
     window.addEventListener(COUPLE_CHANGED_EVENT, syncCourse)
@@ -136,13 +156,32 @@ export function CourseProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const setCourse = useCallback((id: CourseId) => {
-    const resolved: CourseId = getActiveCoupleId() === 'renita' ? 'hsk1' : id
-    setCourseState(resolved)
-    setEntered(true)
+  const setJiaochengLevel = useCallback((level: JiaochengLevelFilter) => {
+    setJiaochengLevelState(level)
     try {
-      localStorage.setItem(COURSE_KEY, resolved)
-      localStorage.setItem(ENTERED_KEY, '1')
+      localStorage.setItem(JIAOCHENG_LEVEL_KEY, level)
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  const setCourse = useCallback((id: CourseId, level?: JiaochengLevelFilter) => {
+    setCourseState(id)
+    setEntered(true)
+    if (level) {
+      setJiaochengLevelState(level)
+      try {
+        localStorage.setItem(JIAOCHENG_LEVEL_KEY, level)
+      } catch {
+        /* ignore */
+      }
+    }
+    try {
+      // Keep Renita's persisted default course pinned to hsk1 while letting her explore HSK 2/3 cleanly in-session
+      if (getActiveCoupleId() !== 'renita') {
+        localStorage.setItem(COURSE_KEY, id)
+        localStorage.setItem(ENTERED_KEY, '1')
+      }
     } catch {
       /* ignore */
     }
@@ -152,17 +191,12 @@ export function CourseProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const leaveCourse = useCallback(() => {
-    if (getActiveCoupleId() === 'renita') {
-      setCourseState('hsk1')
-      setEntered(true)
-      return
-    }
     setEntered(false)
   }, [])
 
   const value = useMemo(
-    () => ({ course, entered, setCourse, leaveCourse }),
-    [course, entered, setCourse, leaveCourse],
+    () => ({ course, entered, jiaochengLevel, setCourse, setJiaochengLevel, leaveCourse }),
+    [course, entered, jiaochengLevel, setCourse, setJiaochengLevel, leaveCourse],
   )
   return createElement(Ctx.Provider, { value }, children)
 }

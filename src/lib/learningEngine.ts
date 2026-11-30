@@ -1,6 +1,7 @@
 import { encounter, recordRetrieval, type MasteryRecord, type RecallInput } from './mastery.ts'
 import { newCard, schedule, type Card, type ProximityZone, type Rating, type Skill, SCHEDULER } from './srs.ts'
-import { priorityScore, type LearnerGraphState } from './learnerGraph.ts'
+import type { LearnerGraphState } from './learnerGraph.ts'
+import { computeWordPriority } from './frequencyRank.ts'
 export interface ReviewEvent {
   id: string
   day?: string
@@ -165,13 +166,10 @@ export function recommendedWords(
   now = Date.now(),
   graph?: LearnerGraphState,
 ): string[] {
+  const ctx = { cards: data.cards, mastery: data.mastery, graph, now }
   return [...new Set(words)]
     .filter((zh) => !isComfortable(data, zh, now))
-    .sort((a, b) => {
-      const scoreB = (data.mastery[b]?.state === 'hard' ? 10 : 0) + (graph ? priorityScore(graph, b) : 0)
-      const scoreA = (data.mastery[a]?.state === 'hard' ? 10 : 0) + (graph ? priorityScore(graph, a) : 0)
-      return scoreB - scoreA
-    })
+    .sort((a, b) => computeWordPriority(b, ctx).totalScore - computeWordPriority(a, ctx).totalScore)
 }
 export function activeEvents(data: LearningData): ReviewEvent[] {
   const s = initLearning(data)

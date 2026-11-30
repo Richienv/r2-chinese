@@ -214,11 +214,17 @@ export function KerjaLearn({ onPlay }: { onPlay: (chapter: number, node: PathNod
 export function KerjaSession({
   chapter,
   node,
+  onOpenScene,
+  onOpenSong,
+  onOpenReflex,
   onClose,
 }: {
   chapter: number
   /** PathNode from App overlay; Kerja word chunks arrive as `w0`, `w1`, … at runtime. */
   node: PathNode
+  onOpenScene?: (sceneId: string) => void
+  onOpenSong?: (songId: string) => void
+  onOpenReflex?: () => void
   onClose: () => void
 }) {
   const progress = useKerjaProgress()
@@ -229,12 +235,33 @@ export function KerjaSession({
   }
   return (
     <MomentumProvider>
-      <KerjaRunner chapter={chapter} node={kerjaNode} onClose={onClose} />
+      <KerjaRunner
+        chapter={chapter}
+        node={kerjaNode}
+        onOpenScene={onOpenScene}
+        onOpenSong={onOpenSong}
+        onOpenReflex={onOpenReflex}
+        onClose={onClose}
+      />
     </MomentumProvider>
   )
 }
 
-function KerjaRunner({ chapter, node, onClose }: { chapter: number; node: KerjaNode; onClose: () => void }) {
+function KerjaRunner({
+  chapter,
+  node,
+  onOpenScene,
+  onOpenSong,
+  onOpenReflex,
+  onClose,
+}: {
+  chapter: number
+  node: KerjaNode
+  onOpenScene?: (sceneId: string) => void
+  onOpenSong?: (songId: string) => void
+  onOpenReflex?: () => void
+  onClose: () => void
+}) {
   const store = useStore()
   const progress = useKerjaProgress()
   const ch = getKerjaChapter(chapter)!
@@ -567,7 +594,13 @@ function KerjaRunner({ chapter, node, onClose }: { chapter: number; node: KerjaN
               onPick={answerQuiz}
             />
           ) : (
-            <SessionSummary title={ch.titleZh} words={sessionWords} />
+            <SessionSummary
+              title={ch.titleZh}
+              words={sessionWords.length > 0 ? sessionWords : ch.words.map((w) => w.zh)}
+              onOpenScene={onOpenScene}
+              onOpenSong={onOpenSong}
+              onOpenReflex={onOpenReflex}
+            />
           )}
           {route.canFinish && !(step.kind === 'quiz' && quizState?.solved) && <PracticeExit onFinish={route.finish} />}
         </div>
