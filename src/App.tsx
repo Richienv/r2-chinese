@@ -23,6 +23,7 @@ import {
 import { readHsk1Progress, subscribeHsk1Progress } from './lib/hsk1'
 import { readHistory } from './lib/history'
 import { stopSpeech } from './lib/speech'
+import { resolveMediaLessonById } from './lib/mediaLessons'
 import { t } from './lib/i18n'
 const CharacterOverlay = lazy(() =>
   import('./screens/Character').then((m) => ({ default: m.CharacterOverlay })),
@@ -98,7 +99,6 @@ const ReflexDrill = lazy(() => import('./screens/ReflexDrill').then((m) => ({ de
 const SongHub = lazy(() => import('./screens/SongHub').then((m) => ({ default: m.SongHub })))
 const SongPlayer = lazy(() => import('./screens/SongPlayer').then((m) => ({ default: m.SongPlayer })))
 import { SCENES_BY_ID } from './data/scenes/index.ts'
-import { SONGS_BY_ID } from './data/songs/index.ts'
 import { registerVocab } from './lib/content'
 import { hydrateSavedSongWords } from './lib/songs'
 import type { Hsk1NodeId } from './lib/hsk1Srs'
@@ -858,10 +858,10 @@ function Shell() {
             onClose={closeOverlay}
           />
         )}
-        {overlay?.kind === 'song' && SONGS_BY_ID[overlay.songId] && (
+        {overlay?.kind === 'song' && resolveMediaLessonById(overlay.songId) && (
           <SongPlayer
             key={overlay.songId}
-            song={SONGS_BY_ID[overlay.songId]}
+            song={resolveMediaLessonById(overlay.songId)!}
             onPracticeWords={(words, title) => setOverlay({ kind: 'review', words, title })}
             onClose={() => {
               if (overlay.fromHub) {

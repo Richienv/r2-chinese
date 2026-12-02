@@ -64,9 +64,99 @@ export interface AppRelease {
   items: readonly WhatsNewItem[]
 }
 
-export const LATEST_RELEASE_ID = '2026.11.30-v2'
+export const LATEST_RELEASE_ID = '2026.12.02-v2.5'
 
 export const APP_RELEASES: readonly AppRelease[] = [
+  {
+    id: '2026.12.02-v2.5',
+    versionShort: 'v2.5',
+    versionLabel: 'v2.5 · 2 Des 2026',
+    releasedAt: '2026-12-02',
+    headline: 'Tonton & Serap Hadir di Yulu',
+    headlineEn: "What's New in Yulu · Immersion Lab",
+    subheadline:
+      'Belajar Mandarin langsung dari YouTube, Xiaohongshu, 18 klip harian China tanpa VPN, dan lagu pilihan — ketuk kata mana saja untuk simpan ke FSRS.',
+    subheadlineEn:
+      'Learn real Mandarin from YouTube, Xiaohongshu, 18 VPN-free daily China clips, and songs — tap any word to save straight to FSRS.',
+    items: [
+      {
+        id: 'immersion-import-video',
+        badge: 'Baru',
+        badgeEn: 'New',
+        title: 'Impor YouTube, Xiaohongshu & Klip MP4',
+        titleEn: 'Import YouTube, Xiaohongshu & MP4 Clips',
+        description:
+          'Tempel link YouTube/Shorts, teks share 小红书, atau unggah klip MP4 pendek — langsung jadi transkrip kata per kata lengkap dengan Pinyin, arti & tag HSK.',
+        descriptionEn:
+          'Paste a YouTube/Shorts link, messy Xiaohongshu share text, or upload a short MP4 clip for instant word-by-word Pinyin, meanings & HSK tags.',
+        whereToFind: 'Beranda -> Tonton & Serap -> + Belajar dari Link / Video',
+        whereToFindEn: 'Home -> Immersion Lab -> + Learn from Link / Video',
+        actionLabel: 'Coba Sekarang',
+        actionLabelEn: 'Try Now',
+        route: 'songs',
+        icon: 'spark',
+        accent: 'emerald',
+        audience: 'all',
+      },
+      {
+        id: 'immersion-18-clips-novpn',
+        badge: 'Baru',
+        badgeEn: 'New',
+        title: '18 Klip Harian China HSK 1–6 (Tanpa VPN)',
+        titleEn: '18 Daily China Clips HSK 1–6 (VPN-Free)',
+        description:
+          'Latih percakapan nyata di China — pesan milk tea, Didi, waimai, WeChat kantor, hingga bahasa gaul 小红书 — diputar mulus dengan suara jernih lokal tanpa VPN.',
+        descriptionEn:
+          'Practice real daily China dialogues — milk tea, Didi, delivery, office WeChat & Xiaohongshu slang — with crisp local clear-speech audio.',
+        whereToFind: 'Beranda -> Tonton & Serap -> Tab Untuk Kamu',
+        whereToFindEn: 'Home -> Immersion Lab -> For You Tab',
+        actionLabel: 'Tonton',
+        actionLabelEn: 'Watch',
+        route: 'songs',
+        icon: 'sound',
+        accent: 'teal',
+        audience: 'all',
+      },
+      {
+        id: 'immersion-word-popover-fsrs',
+        badge: 'Baru',
+        badgeEn: 'New',
+        title: 'Highlight Kata Real-Time + Kartu Kata & Goresan',
+        titleEn: 'Real-Time Word Highlight + Stroke Order Popover',
+        description:
+          'Transkrip kertas hangat bergerak kata per kata mengikuti video; ketuk kata apa saja untuk cek HSK, catatan konteks, animasi urutan goresan & simpan 1-ketuk ke FSRS.',
+        descriptionEn:
+          'Warm paper transcript highlights word by word in sync; tap any word for HSK level, context notes, stroke order animation & 1-tap FSRS save.',
+        whereToFind: 'Pemutar Video / Klip -> Ketuk kata mana saja',
+        whereToFindEn: 'Video / Clip Player -> Tap any word',
+        actionLabel: 'Buka',
+        actionLabelEn: 'Open',
+        route: 'songs',
+        icon: 'book',
+        accent: 'amber',
+        audience: 'all',
+      },
+      {
+        id: 'immersion-couple-adaptive',
+        badge: 'Diperbaiki',
+        badgeEn: 'Improved',
+        title: 'Adaptif untuk Profil Richie & Renita',
+        titleEn: 'Tailored for Richie & Renita Profiles',
+        description:
+          'Pinyin tampil jelas di depan untuk Renita (HSK 1), sorotan khusus kosakata HSK 4–6 & gaul untuk Richie, plus strip target 15 menit harian & latihan cepat 60 detik.',
+        descriptionEn:
+          'Pinyin-first layout for Renita (HSK 1), HSK 4–6 & slang highlights for Richie, plus a daily 15-minute goal strip & 60-second recall drill.',
+        whereToFind: 'Beranda -> Tonton & Serap',
+        whereToFindEn: 'Home -> Immersion Lab',
+        actionLabel: 'Buka',
+        actionLabelEn: 'Open',
+        route: 'songs',
+        icon: 'couple',
+        accent: 'rose',
+        audience: 'all',
+      },
+    ],
+  },
   {
     id: '2026.11.30-v2',
     versionShort: 'v2.4',

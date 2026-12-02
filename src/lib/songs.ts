@@ -39,6 +39,8 @@ export interface SongProgressState {
   playedSongIds: string[]
   savedWords: Record<string, SavedSongWord>
   completedRecallSongs: string[]
+  /** Additive daily immersion seconds keyed by local YYYY-MM-DD for the daily progress strip. */
+  dailyStudySec?: Record<string, number>
   updatedAt: number
 }
 
@@ -46,12 +48,20 @@ const EMPTY_SONGS: SongProgressState = {
   playedSongIds: [],
   savedWords: {},
   completedRecallSongs: [],
+  dailyStudySec: {},
   updatedAt: 0,
+}
+
+export function todayDateKey(now = new Date()): string {
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
 }
 
 export function normalizeSongProgress(raw: unknown): SongProgressState {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { ...EMPTY_SONGS, playedSongIds: [], savedWords: {}, completedRecallSongs: [] }
+    return { ...EMPTY_SONGS, playedSongIds: [], savedWords: {}, completedRecallSongs: [], dailyStudySec: {} }
   }
   const obj = raw as Record<string, unknown>
   const playedSongIds = Array.isArray(obj.playedSongIds)
@@ -80,12 +90,40 @@ export function normalizeSongProgress(raw: unknown): SongProgressState {
       }
     }
   }
+  const dailyStudySec: Record<string, number> = {}
+  if (obj.dailyStudySec && typeof obj.dailyStudySec === 'object' && !Array.isArray(obj.dailyStudySec)) {
+    for (const [dateKey, sec] of Object.entries(obj.dailyStudySec as Record<string, unknown>)) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey) && typeof sec === 'number' && Number.isFinite(sec) && sec > 0) {
+        dailyStudySec[dateKey] = Math.round(sec)
+      }
+    }
+  }
   return {
     playedSongIds,
     savedWords,
     completedRecallSongs,
+    dailyStudySec,
     updatedAt: typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) ? obj.updatedAt : 0,
   }
+}
+
+export function addImmersionStudySeconds(deltaSec: number): SongProgressState {
+  const safeDelta = Math.max(0, Math.min(120, Math.round(deltaSec)))
+  const prev = readSongProgress()
+  if (safeDelta <= 0) return prev
+  const key = todayDateKey()
+  const cur = prev.dailyStudySec?.[key] ?? 0
+  return writeSongProgress({
+    ...prev,
+    dailyStudySec: {
+      ...(prev.dailyStudySec ?? {}),
+      [key]: cur + safeDelta,
+    },
+  })
+}
+
+export function getTodayImmersionSeconds(progress: SongProgressState): number {
+  return progress.dailyStudySec?.[todayDateKey()] ?? 0
 }
 
 export function readSongProgress(

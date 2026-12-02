@@ -15,18 +15,32 @@ function localApi(mode: string): Plugin {
           path !== '/api/dictionary' &&
           path !== '/api/cloud-sync' &&
           path !== '/api/couple' &&
-          path !== '/api/push'
+          path !== '/api/push' &&
+          path !== '/api/media-import' &&
+          path !== '/api/media-lessons'
         ) return next()
         try {
           const mod = (await server.ssrLoadModule(`${path}.ts`)) as {
             default: (req: unknown, res: unknown) => Promise<void>
             handleAssessment?: (req: unknown, res: unknown, config: { apiKey?: string; model?: string }) => Promise<void>
+            createMediaImportHandler?: (cfgFactory: () => Record<string, string | undefined>) => (req: unknown, res: unknown) => Promise<void>
           }
           if (path === '/api/assess' && mod.handleAssessment) {
             // Read the file on every assessment request. A newly added or rotated
             // key takes effect without copying stale file values into process.env.
             const env = loadEnv(mode, server.config.envDir, 'OPENAI_')
             await mod.handleAssessment(req, res, { apiKey: env.OPENAI_API_KEY, model: env.OPENAI_ASSESS_MODEL })
+          } else if (path === '/api/media-import' && mod.createMediaImportHandler) {
+            const env = loadEnv(mode, server.config.envDir, '')
+            const handler = mod.createMediaImportHandler(() => ({
+              geminiApiKey: env.GEMINI_API_KEY || process.env.GEMINI_API_KEY,
+              geminiModel: env.GEMINI_MEDIA_MODEL || process.env.GEMINI_MEDIA_MODEL,
+              openaiApiKey: env.OPENAI_API_KEY || process.env.OPENAI_API_KEY,
+              openaiModel: env.OPENAI_ASSESS_MODEL || process.env.OPENAI_ASSESS_MODEL,
+              mediaExtractorUrl: env.MEDIA_EXTRACTOR_URL || process.env.MEDIA_EXTRACTOR_URL,
+              blobToken: env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_READ_WRITE_TOKEN,
+            }))
+            await handler(req, res)
           } else await mod.default(req, res)
         } catch (error) { next(error) }
       })

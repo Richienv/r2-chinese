@@ -32,7 +32,6 @@ import { graduationStatus } from '../lib/srs'
 import { LessonPath } from './Learn'
 import { useStore, type PathNode } from '../store/store'
 import { ARENA_BY_ID, ALL_SCENES } from '../data/scenes/index.ts'
-import { ALL_SONGS } from '../data/songs/index.ts'
 import { nextRecommendedScene, readSceneProgress, subscribeSceneProgress } from '../lib/scenes'
 import '../styles/home-alive.css'
 import '../styles/couple-sanctuary.css'
@@ -289,12 +288,12 @@ export function Home({
       />
       {/* PILAR 2: FEATURED MUSIC-PLAYER CARD — BELAJAR LEWAT LAGU (HIGH VISUAL DISTINCTION) */}
       {(onOpenSongs || onOpenSong) && (
-        <section className="home-music-card" aria-label="Belajar Lewat Lagu">
+        <section className="home-music-card" aria-label="Tonton & Serap — Immersion Lab">
           <div className="home-music-top">
-            <span className="home-music-badge">LAGU CHINA FULL</span>
+            <span className="home-music-badge">LAGU CHINA FULL · TONTON &amp; SERAP</span>
             {onOpenSongs && (
               <button type="button" className="home-music-all-link" onClick={onOpenSongs}>
-                Semua {ALL_SONGS.length} ›
+                Buka Immersion Lab ›
               </button>
             )}
           </div>
