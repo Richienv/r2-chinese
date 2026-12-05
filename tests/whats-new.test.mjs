@@ -281,16 +281,16 @@ test('SSR renders WhatsNewSheet, Profile entry, and HSK 4 TeachView smart pills 
     const mod = createRequire(import.meta.url)(out)
     const { sheetIdHtml, sheetEnHtml, profileHtml, teachHtml } = mod.renderSurfaces()
 
-    // Indonesian Apple-style What's New sheet (v2.5 Immersion Lab)
+    // Indonesian Apple-style What's New sheet (v2.6 Zero-Friction Learning)
     assert.match(sheetIdHtml, /APLIKASI DIPERBARUI/)
-    assert.match(sheetIdHtml, /Tonton &amp; Serap Hadir di Yulu|Tonton & Serap Hadir di Yulu/)
-    assert.match(sheetIdHtml, /Impor YouTube, Xiaohongshu &amp; Klip MP4|Impor YouTube, Xiaohongshu & Klip MP4/)
-    assert.match(sheetIdHtml, /18 Klip Harian China HSK 1–6 \(Tanpa VPN\)/)
-    assert.match(sheetIdHtml, /Highlight Kata Real-Time \+ Kartu Kata &amp; Goresan|Highlight Kata Real-Time \+ Kartu Kata & Goresan/)
-    assert.match(sheetIdHtml, /Adaptif untuk Profil Richie &amp; Renita|Adaptif untuk Profil Richie & Renita/)
+    assert.match(sheetIdHtml, /Belajar Tanpa Hambatan &amp; Bebas Terjebak|Belajar Tanpa Hambatan & Bebas Terjebak/)
+    assert.match(sheetIdHtml, /Bebas Popup Penghalang Saat Mulai Belajar/)
+    assert.match(sheetIdHtml, /Auto-Save Diam-Diam \+ Pill Sync di Header/)
+    assert.match(sheetIdHtml, /Tombol ×, Esc &amp; Nanti Saja di Semua Modal|Tombol ×, Esc & Nanti Saja di Semua Modal/)
     assert.match(sheetIdHtml, /Mulai pakai pembaruan/)
+    assert.match(sheetIdHtml, /Nanti Saja/)
     assert.match(sheetIdHtml, /Lihat riwayat pembaruan/)
-    assert.match(sheetIdHtml, /data-wn-route="songs"/)
+    assert.match(sheetIdHtml, /data-wn-route="home"/)
 
     // English i18n variant
     assert.match(sheetEnHtml, /YOUR APP HAS BEEN UPDATED/)
@@ -298,7 +298,7 @@ test('SSR renders WhatsNewSheet, Profile entry, and HSK 4 TeachView smart pills 
     assert.match(sheetEnHtml, /Start using updates/)
 
     // Profile exposes reopening button with latest version
-    assert.match(profileHtml, /Apa yang Baru · v2\.5/)
+    assert.match(profileHtml, /Apa yang Baru · v2\.6/)
 
     // TeachView shows frequency tier pill, 0/3 -> Aman graduation pill, and China real-life spoken contrast
     assert.match(teachHtml, /Kata inti|Top 300 harian/)

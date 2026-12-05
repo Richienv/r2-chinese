@@ -45,17 +45,26 @@
     0 0 0 1px rgba(190, 24, 93, 0.08);
 }
 
+.wn-topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px 6px 20px;
+  background: transparent;
+}
+
 .wn-close-btn {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  z-index: 4;
-  width: 34px;
-  height: 34px;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
   border-radius: 999px;
-  border: none;
-  background: rgba(15, 23, 42, 0.06);
-  color: #475569;
+  border: 1.5px solid rgba(15, 23, 42, 0.16);
+  background: #f1f5f9;
+  color: #0f172a;
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -63,7 +72,7 @@
 }
 
 .wn-close-btn:hover {
-  background: rgba(15, 23, 42, 0.12);
+  background: #e2e8f0;
 }
 
 .wn-close-btn:active {
@@ -72,9 +81,21 @@
 
 .wn-scroll {
   flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 24px 20px 14px;
+  padding: 6px 20px 14px;
+}
+
+.wn-footer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.wn-footer-row .wn-primary-btn {
+  flex: 1 1 auto;
 }
 
 /* ===== STAGE 1: APPLE REVEAL HERO ===== */

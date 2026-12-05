@@ -1,7 +1,7 @@
 .backdrop.dictionary-backdrop { z-index: 9600; padding: 16px; align-items: center; overscroll-behavior: none; }
-.sheet.dictionary-sheet { position: relative; width: min(440px, 100%); padding: 0; border-radius: 24px; max-height: calc(100dvh - 32px); overflow: hidden; box-shadow: 0 24px 80px #26180c3b; }
-.dictionary-scroll { overflow-y: auto; max-height: min(760px, calc(100dvh - 32px)); padding: 24px var(--pad) calc(24px + env(safe-area-inset-bottom, 0px)); overscroll-behavior: contain; scrollbar-gutter: stable; }
-.dictionary-sheet > .dictionary-close { position: absolute; top: 12px; right: 12px; z-index: 3; background: var(--bg); box-shadow: 0 2px 8px #3828180a; }
+.sheet.dictionary-sheet { position: relative; width: min(440px, 100%); padding: 0; border-radius: 24px; max-height: 90dvh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 24px 80px #26180c3b; }
+.dictionary-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 24px var(--pad) calc(24px + env(safe-area-inset-bottom, 0px)); overscroll-behavior: contain; scrollbar-gutter: stable; }
+.dictionary-sheet > .dictionary-close { position: absolute; top: 12px; right: 12px; z-index: 3; width: 40px; height: 40px; min-width: 40px; min-height: 40px; background: #f1f5f9; color: #0f172a; border: 1.5px solid rgba(15, 23, 42, 0.16); box-shadow: 0 2px 8px #38281814; }
 .dictionary-word-head { padding-right: 50px; }
 .dictionary-word-actions { display: flex; align-items: center; gap: 12px; margin: 14px 0; }
 .dictionary-loading { min-height: 62px; padding: 14px 0; color: var(--muted); font-size: 14px; line-height: 1.5; }

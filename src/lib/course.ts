@@ -103,14 +103,10 @@ export function readJiaochengLevel(
   return 'all'
 }
 
-/** True once the learner has picked a course themselves (the default course is saved on first load). */
+/** Zero-friction default: land directly inside the active HSK track so learners can start in 1 tap.
+ *  Learners can still open the full HSK 1–4 / Kerja / Books chooser anytime via CourseBack ("← Courses"). */
 function hasSavedCourse(): boolean {
-  if (getActiveCoupleId() === 'renita') return true
-  try {
-    return localStorage.getItem(ENTERED_KEY) === '1'
-  } catch {
-    return false
-  }
+  return true
 }
 
 interface CourseStore {

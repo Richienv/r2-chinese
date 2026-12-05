@@ -161,11 +161,12 @@ export function WhatsNewSheet({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
+        e.stopImmediatePropagation()
         onClose()
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [open, onClose])
 
   if (!open) return null
@@ -177,7 +178,9 @@ export function WhatsNewSheet({
       role="dialog"
       aria-modal="true"
       aria-labelledby="wn-sheet-title"
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
     >
       <div
         className="wn-sheet"
@@ -185,16 +188,19 @@ export function WhatsNewSheet({
         data-release-id={latest.id}
         onClick={(e) => e.stopPropagation()}
       >
-        <button
-          type="button"
-          className="wn-close-btn"
-          aria-label={isEn ? "Close What's New" : 'Tutup pembaruan'}
-          onClick={onClose}
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
-            <path d="M18 6 6 18M6 6l12 12" />
-          </svg>
-        </button>
+        <div className="wn-topbar">
+          <span className="wn-version-pill">{latest.versionShort}</span>
+          <button
+            type="button"
+            className="wn-close-btn"
+            aria-label={isEn ? "Close What's New" : 'Tutup pembaruan'}
+            onClick={onClose}
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
 
         <div className="wn-scroll">
           <header className="wn-hero">
@@ -283,16 +289,25 @@ export function WhatsNewSheet({
         </div>
 
         <footer className="wn-footer">
-          <button
-            type="button"
-            className="wn-primary-btn"
-            onClick={() => {
-              playAdvance()
-              onClose()
-            }}
-          >
-            {isEn ? 'Start using updates' : 'Mulai pakai pembaruan'}
-          </button>
+          <div className="wn-footer-row">
+            <button
+              type="button"
+              className="yulu-modal-later-btn"
+              onClick={onClose}
+            >
+              {isEn ? 'Later' : 'Nanti Saja'}
+            </button>
+            <button
+              type="button"
+              className="wn-primary-btn"
+              onClick={() => {
+                playAdvance()
+                onClose()
+              }}
+            >
+              {isEn ? 'Start using updates' : 'Mulai pakai pembaruan'}
+            </button>
+          </div>
           {pastReleases.length > 0 && (
             <button
               type="button"

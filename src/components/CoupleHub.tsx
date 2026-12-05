@@ -13,19 +13,21 @@ import { readHsk1Progress } from '../lib/hsk1'
 import { readHistory } from '../lib/history'
 import { dayKey, useStore } from '../store/store'
 import { CoupleComparePanel } from './CoupleComparePanel'
-import { LockIcon } from './Icons'
+import { CloseIcon, LockIcon } from './Icons'
 import '../styles/couple-hub.css'
 
 export function CoupleHub({
   openSheetExternal,
   onCloseExternal,
   onOpenCouple,
+  onOpenAccountSwitch,
   unreadOverride,
   partnerOnline = false,
 }: {
   openSheetExternal?: boolean
   onCloseExternal?: () => void
   onOpenCouple?: () => void
+  onOpenAccountSwitch?: () => void
   unreadOverride?: number
   partnerOnline?: boolean
 }) {
@@ -36,10 +38,23 @@ export function CoupleHub({
   const [sheetOpen, setSheetOpen] = useState(false)
 
   const effectiveOpen = sheetOpen || Boolean(openSheetExternal)
-  const closeSheet = () => {
+  const closeSheet = useCallback(() => {
     setSheetOpen(false)
     onCloseExternal?.()
-  }
+  }, [onCloseExternal])
+
+  useEffect(() => {
+    if (!effectiveOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        closeSheet()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [effectiveOpen, closeSheet])
 
   const refresh = useCallback(async () => {
     const [snap, shared] = await Promise.all([
@@ -128,9 +143,12 @@ export function CoupleHub({
         <button
           type="button"
           className="ch-lock-btn"
-          title="Kunci / Ganti Akun"
-          aria-label="Kunci dan Ganti Akun"
-          onClick={() => lockCoupleGate()}
+          title="Ganti Akun / Sync"
+          aria-label="Ganti Akun dan Sync"
+          onClick={() => {
+            if (onOpenAccountSwitch) onOpenAccountSwitch()
+            else lockCoupleGate()
+          }}
         >
           <LockIcon size={15} />
         </button>
@@ -142,21 +160,35 @@ export function CoupleHub({
           role="dialog"
           aria-modal="true"
           aria-label="Perbandingan & Chat Berdua"
-          onClick={closeSheet}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeSheet()
+          }}
         >
           <div className="beast-picker-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="beast-picker-head">
+            <header className="beast-picker-head">
               <div>
-                <strong>Richie & Renita · Progress & Chat</strong>
+                <strong>Richie &amp; Renita · Progress &amp; Chat</strong>
                 <div style={{ fontSize: 12, color: '#64748b' }}>
-                  Bandingkan progres belajar & kirim semangat langsung
+                  Bandingkan progres belajar &amp; kirim semangat langsung
                 </div>
               </div>
-              <button type="button" className="beast-chip-btn" onClick={closeSheet}>
-                Tutup
+              <button
+                type="button"
+                className="yulu-close-x"
+                aria-label="Tutup perbandingan berdua"
+                onClick={closeSheet}
+              >
+                <CloseIcon size={18} />
               </button>
+            </header>
+            <div className="beast-picker-body">
+              <CoupleComparePanel markReadOnMount />
             </div>
-            <CoupleComparePanel markReadOnMount />
+            <footer className="beast-picker-foot">
+              <button type="button" className="yulu-modal-later-btn" onClick={closeSheet}>
+                Lanjut Belajar
+              </button>
+            </footer>
           </div>
         </div>
       )}

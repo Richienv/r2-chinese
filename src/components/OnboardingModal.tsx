@@ -3,6 +3,7 @@ import { LEGENDARY_BEASTS, getTrainerAssetSrc } from '../lib/beastEngine'
 import { useCoupleProfile } from '../lib/coupleProfile'
 import { getOnboardingSlides } from '../lib/onboarding'
 import { playAdvance, playComplete } from '../lib/sfx'
+import { CloseIcon } from './Icons'
 import '../styles/onboarding.css'
 
 export function OnboardingModal({
@@ -24,11 +25,12 @@ export function OnboardingModal({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
+        e.stopImmediatePropagation()
         onClose()
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [open, onClose])
 
   if (!open) return null
@@ -54,61 +56,70 @@ export function OnboardingModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Panduan Belajar ${member.name}`}
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
     >
       <div
         className="ob-card"
         data-member={activeId}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="ob-top">
+        <header className="ob-top">
           <span className="ob-kicker">{slide.kicker}</span>
-          <button type="button" className="ob-skip" onClick={onClose}>
-            Lewati ✕
+          <button
+            type="button"
+            className="yulu-close-x"
+            aria-label="Tutup panduan belajar"
+            onClick={onClose}
+          >
+            <CloseIcon size={18} />
           </button>
-        </div>
+        </header>
 
-        <div className="ob-hero">
-          <img
-            className="ob-avatar"
-            src={lv1Src}
-            alt={`${member.name} & Partner Lv 1`}
-            onError={(e) => {
-              e.currentTarget.src = '/beasts/v1/beast-02-qilin.webp'
-            }}
-          />
-          <div className="ob-hero-copy">
-            <span className="ob-icon-badge" aria-hidden="true">
-              {slide.icon}
-            </span>
-            <h2>{slide.title}</h2>
+        <div className="ob-scroll-body">
+          <div className="ob-hero">
+            <img
+              className="ob-avatar"
+              src={lv1Src}
+              alt={`${member.name} & Partner Lv 1`}
+              onError={(e) => {
+                e.currentTarget.src = '/beasts/v1/beast-02-qilin.webp'
+              }}
+            />
+            <div className="ob-hero-copy">
+              <span className="ob-icon-badge" aria-hidden="true">
+                {slide.icon}
+              </span>
+              <h2>{slide.title}</h2>
+            </div>
+          </div>
+
+          <p className="ob-body">{slide.body}</p>
+
+          <ul className="ob-list">
+            {slide.highlights.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+
+          <div className="ob-dots" role="tablist" aria-label="Langkah panduan">
+            {slides.map((s, i) => (
+              <button
+                key={s.id}
+                type="button"
+                role="tab"
+                aria-selected={i === slideIdx}
+                aria-label={`Langkah ${i + 1} dari ${slides.length}`}
+                className={`ob-dot${i === slideIdx ? ' is-active' : ''}`}
+                onClick={() => setSlideIdx(i)}
+              />
+            ))}
           </div>
         </div>
 
-        <p className="ob-body">{slide.body}</p>
-
-        <ul className="ob-list">
-          {slide.highlights.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
-
-        <div className="ob-dots" role="tablist" aria-label="Langkah panduan">
-          {slides.map((s, i) => (
-            <button
-              key={s.id}
-              type="button"
-              role="tab"
-              aria-selected={i === slideIdx}
-              aria-label={`Langkah ${i + 1} dari ${slides.length}`}
-              className={`ob-dot${i === slideIdx ? ' is-active' : ''}`}
-              onClick={() => setSlideIdx(i)}
-            />
-          ))}
-        </div>
-
-        <div className="ob-actions">
-          {slideIdx > 0 && (
+        <footer className="ob-actions">
+          {slideIdx > 0 ? (
             <button
               type="button"
               className="ob-btn-back"
@@ -116,11 +127,19 @@ export function OnboardingModal({
             >
               ‹ Kembali
             </button>
+          ) : (
+            <button
+              type="button"
+              className="ob-btn-back"
+              onClick={onClose}
+            >
+              Nanti Saja
+            </button>
           )}
           <button type="button" className="ob-btn-next" onClick={handleNext}>
             {isLast ? 'Mulai Belajar! 🚀' : 'Lanjut ›'}
           </button>
-        </div>
+        </footer>
       </div>
     </div>
   )

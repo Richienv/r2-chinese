@@ -15,24 +15,38 @@
 .ob-card {
   width: min(100%, 450px);
   max-height: 90dvh;
-  overflow-y: auto;
+  overflow: hidden;
   background: #ffffff;
   color: #0f172a;
   border-radius: 26px;
-  padding: 20px 18px calc(20px + env(safe-area-inset-bottom, 0px));
   border: 1.5px solid #dbe7e5;
   box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
   display: flex;
   flex-direction: column;
-  gap: 14px;
   animation: ob-pop 240ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
 .ob-top {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  padding: 16px 16px 12px 18px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  background: #ffffff;
+}
+
+.ob-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .ob-kicker {
@@ -166,9 +180,13 @@
 }
 
 .ob-actions {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 10px;
+  padding: 12px 18px calc(16px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  background: #f8fafc;
 }
 
 .ob-btn-back {

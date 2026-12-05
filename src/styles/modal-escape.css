@@ -1,0 +1,495 @@
+/* Universal Anti-Trap Modal & Non-Blocking Banner Primitives (Yulu Zero-Friction UX)
+ * Enforces all 4 hard rules across every modal/sheet:
+ *   1. >=40x40px high-contrast X button in a shrink-0 sticky header
+ *   2. 3 exits: X button, backdrop click, Escape key
+ *   3. Clear "Nanti Saja / Lanjut Belajar" secondary button in a shrink-0 footer
+ *   4. max-height: 90dvh; display: flex; flex-direction: column (zero cut-off at 390x844) */
+
+.yulu-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9850;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  height: 100dvh;
+  padding: max(12px, env(safe-area-inset-top, 12px)) 14px max(12px, env(safe-area-inset-bottom, 12px));
+  background: rgba(15, 23, 42, 0.72);
+  overscroll-behavior: contain;
+}
+
+.yulu-modal-card {
+  width: min(100%, 460px);
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 26px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1.5px solid #dbe7e5;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.32);
+  animation: yulu-modal-pop 200ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.yulu-modal-card[data-member='renita'] {
+  border-color: #f9a8d4;
+}
+
+.yulu-modal-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 16px 12px 20px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  background: #ffffff;
+}
+
+.yulu-modal-head-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.yulu-modal-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #0f766e;
+}
+
+.yulu-modal-card[data-member='renita'] .yulu-modal-kicker {
+  color: #be185d;
+}
+
+.yulu-modal-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #0f172a;
+}
+
+.yulu-modal-sub {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #475569;
+}
+
+/* Universal >=40x40px high-contrast X button usable inside ANY modal header */
+.yulu-close-x {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(15, 23, 42, 0.16);
+  background: #f1f5f9;
+  color: #0f172a;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.yulu-close-x:hover {
+  background: #e2e8f0;
+  border-color: rgba(15, 23, 42, 0.32);
+}
+
+.yulu-close-x:active {
+  transform: scale(0.94);
+}
+
+.yulu-close-x:focus-visible {
+  outline: 2px solid #0f766e;
+  outline-offset: 2px;
+}
+
+.yulu-close-x.is-dark {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.36);
+  color: #ffffff;
+}
+
+.yulu-close-x.is-dark:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.yulu-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.yulu-modal-foot {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 20px calc(14px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  background: #f8fafc;
+}
+
+.yulu-modal-later-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 13px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.yulu-modal-later-btn:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.yulu-modal-later-btn:active {
+  transform: scale(0.97);
+}
+
+.yulu-modal-primary-btn {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 13px;
+  border: none;
+  background: #0f766e;
+  color: #ffffff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: filter 140ms ease, transform 120ms ease;
+}
+
+.yulu-modal-primary-btn:hover {
+  filter: brightness(1.06);
+}
+
+.yulu-modal-primary-btn:active {
+  transform: scale(0.97);
+}
+
+.yulu-modal-primary-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.yulu-modal-card[data-member='renita'] .yulu-modal-primary-btn {
+  background: #be185d;
+}
+
+/* Save Progress Modal internals */
+.sp-status-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  color: #134e4a;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.yulu-modal-card[data-member='renita'] .sp-status-box {
+  background: #fdf2f8;
+  border-color: #fbcfe8;
+  color: #831843;
+}
+
+.sp-status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: #10b981;
+  margin-top: 4px;
+  flex: none;
+}
+
+.sp-status-dot.is-pending {
+  background: #f59e0b;
+}
+
+.sp-status-dot.is-offline {
+  background: #64748b;
+}
+
+.sp-action-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.sp-action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+  color: #0f172a;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.sp-action-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.sp-action-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.sp-action-btn small {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: #475569;
+  margin-top: 2px;
+}
+
+.sp-notice {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.45;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+}
+
+.sp-notice.is-error {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+/* Header non-blocking Save/Sync indicator pill */
+.home-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line, #dce7e4);
+  background: var(--surface, #ffffff);
+  color: var(--ink, #14262b);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+}
+
+.home-sync-pill:hover {
+  border-color: var(--accent-line, #0f766e);
+  background: var(--accent-soft, #f0fdfa);
+}
+
+.home-sync-pill:active {
+  transform: scale(0.97);
+}
+
+.home-sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #10b981;
+  flex: none;
+}
+
+.home-sync-pill.is-pending .home-sync-dot {
+  background: #f59e0b;
+}
+
+.home-sync-pill.is-offline .home-sync-dot {
+  background: #64748b;
+}
+
+/* Non-blocking Storage Notice Banner (replaces full-screen blocking .storage-blocker trap!) */
+.storage-banner {
+  position: fixed;
+  left: 50%;
+  top: max(10px, env(safe-area-inset-top, 10px));
+  transform: translateX(-50%);
+  z-index: 9700;
+  width: min(520px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: #0f2e34;
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.34);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.storage-banner-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.storage-banner-head strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.storage-banner-head span {
+  display: block;
+  font-size: 12px;
+  color: #cbd5e1;
+  margin-top: 2px;
+}
+
+.storage-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.storage-banner-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.storage-banner-btn.is-primary {
+  background: #ffffff;
+  color: #0f2e34;
+  border-color: #ffffff;
+}
+
+/* Non-blocking dismissible What's New update banner pill */
+.wn-update-pill-wrap {
+  position: fixed;
+  right: 14px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 80px);
+  z-index: 160;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100vw - 28px);
+  padding: 4px 6px 4px 12px;
+  border-radius: 999px;
+  background: #0f2e34;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.26);
+}
+
+@media (min-width: 900px) {
+  .wn-update-pill-wrap {
+    right: 22px;
+    bottom: 22px;
+  }
+}
+
+.wn-update-pill-open {
+  border: 0;
+  background: transparent;
+  color: #ffffff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 6px 6px 6px 2px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wn-update-pill-dismiss {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 800;
+  padding: 0;
+}
+
+.wn-update-pill-dismiss:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+@keyframes yulu-modal-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yulu-modal-card {
+    animation: none;
+  }
+}

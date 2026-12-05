@@ -33,8 +33,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #26
 .audio-inline-bar{display:flex;align-items:center;gap:8px;padding:6px 16px;background:rgba(15,118,110,0.06);border-bottom:1px solid var(--line);color:var(--muted);font-size:12px;line-height:1.35;flex-shrink:0}
 .audio-inline-msg{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .audio-inline-dismiss{color:var(--muted)!important;padding:4px 6px!important}
-.storage-blocker{position:fixed;z-index:1000;inset:0;background:#173e4ced;display:grid;place-items:center;padding:24px;color:white}
-.storage-blocker>div{max-width:420px;line-height:1.8}.storage-blocker h2{font-size:24px;font-weight:500}.storage-blocker button{display:block;margin-top:16px;min-height:48px;border-radius:24px;padding:12px 22px;background:white;color:#204b54}
+/* Storage warnings now use non-blocking .storage-banner in modal-escape.css */
 @media(prefers-reduced-motion:reduce){.app>.overlay,.app[data-closing=true]>.overlay{animation:none}.memory-horizon-actions button{transition:none}.memory-horizon-actions button:active{transform:none}html{scroll-behavior:auto}}
 .minimal-library{padding:30px 6px 45px;max-width:580px;margin:0 auto}
 .minimal-library-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:55px}

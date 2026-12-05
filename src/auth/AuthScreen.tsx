@@ -1,9 +1,9 @@
-import { useState } from 'react'
-import { LanguageChip } from '../components/CourseChooser'
+import { useEffect, useState } from 'react'
+import { CloseIcon } from '../components/Icons'
 import { t } from '../lib/i18n'
 import { useAuth } from './AuthProvider'
 
-export function AuthScreen() {
+export function AuthScreen({ onClose }: { onClose?: () => void } = {}) {
   const { signIn, signUp } = useAuth()
   const [mode, setMode] = useState<'in' | 'up'>('in')
   const [email, setEmail] = useState('')
@@ -11,6 +11,19 @@ export function AuthScreen() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!onClose) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [onClose])
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -29,90 +42,102 @@ export function AuthScreen() {
     } else if ('needsConfirm' in res && res.needsConfirm) {
       setNotice(t('Check your email for a confirmation link, then sign in.'))
       setMode('in')
+    } else {
+      onClose?.()
     }
-    // On success with a session, AuthProvider flips and the app renders.
   }
 
   return (
-    <div className="app">
-      <div className="safe-top" />
-      <div style={{ position: 'absolute', top: 'calc(env(safe-area-inset-top, 0px) + 10px)', right: 'var(--pad)', zIndex: 1 }}>
-        <LanguageChip />
-      </div>
-      <div className="scroll" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', paddingBottom: 40 }}>
-        <div style={{ textAlign: 'center', marginBottom: 26 }}>
-          <div
-            className="avatar"
-            style={{ width: 92, height: 92, borderRadius: 30, fontSize: 40, margin: '0 auto' }}
-          >
-            语
+    <div
+      className="yulu-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && onClose) onClose()
+      }}
+    >
+      <div className="yulu-modal-card" onClick={(e) => e.stopPropagation()}>
+        <header className="yulu-modal-head">
+          <div className="yulu-modal-head-copy">
+            <span className="yulu-modal-kicker">语路 YULU · CLOUD SYNC (OPSIONAL)</span>
+            <h2 id="auth-modal-title" className="yulu-modal-title">
+              {mode === 'in' ? t('Sign in to keep your progress') : t('Create an account to save your progress')}
+            </h2>
+            <p className="yulu-modal-sub">
+              Progres tetap tersimpan otomatis di perangkat ini walaupun kamu belajar tanpa login.
+            </p>
           </div>
-          <h1 className="h1" style={{ marginTop: 18 }}>
-            hsk4-r2
-          </h1>
-          <p className="sub" style={{ marginTop: 6 }}>
-            {mode === 'in' ? t('Sign in to keep your progress') : t('Create an account to save your progress')}
-          </p>
+          {onClose && (
+            <button
+              type="button"
+              className="yulu-close-x"
+              aria-label="Tutup jendela akun"
+              onClick={onClose}
+            >
+              <CloseIcon size={18} />
+            </button>
+          )}
+        </header>
+
+        <div className="yulu-modal-body">
+          <form id="yulu-auth-form" onSubmit={submit} style={{ display: 'grid', gap: 12 }}>
+            <input
+              type="email"
+              autoComplete="email"
+              inputMode="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder={t('Email')}
+              aria-label={t('Email')}
+              style={inputStyle}
+            />
+            <input
+              type="password"
+              autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={t('Password')}
+              aria-label={t('Password')}
+              style={inputStyle}
+            />
+
+            {error && (
+              <div className="sp-notice is-error" role="alert">
+                {error}
+              </div>
+            )}
+            {notice && (
+              <div className="sp-notice" role="status">
+                {notice}
+              </div>
+            )}
+          </form>
+
+          <button
+            className="sp-action-btn"
+            type="button"
+            onClick={() => {
+              setMode(mode === 'in' ? 'up' : 'in')
+              setError(null)
+              setNotice(null)
+            }}
+          >
+            <span>{mode === 'in' ? t('New here? Create an account') : t('Already have an account? Sign in')}</span>
+            <span aria-hidden="true">›</span>
+          </button>
         </div>
 
-        <form onSubmit={submit} style={{ display: 'grid', gap: 12 }}>
-          <input
-            type="email"
-            autoComplete="email"
-            inputMode="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder={t('Email')}
-            aria-label={t('Email')}
-            style={inputStyle}
-          />
-          <input
-            type="password"
-            autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder={t('Password')}
-            aria-label={t('Password')}
-            style={inputStyle}
-          />
-
-          {error && (
-            <div
-              className="explain"
-              style={{ background: 'var(--err-bg)', borderColor: 'var(--err-line)', color: 'var(--err)' }}
-            >
-              {error}
-            </div>
+        <footer className="yulu-modal-foot">
+          {onClose && (
+            <button type="button" className="yulu-modal-later-btn" onClick={onClose}>
+              Nanti Saja · Lanjut Belajar
+            </button>
           )}
-          {notice && (
-            <div
-              className="explain"
-              style={{ background: 'var(--ok-bg)', borderColor: 'var(--ok-line)', color: 'var(--ok)' }}
-            >
-              {notice}
-            </div>
-          )}
-
-          <button className="btn" type="submit" disabled={busy} style={{ marginTop: 4 }}>
+          <button className="yulu-modal-primary-btn" type="submit" form="yulu-auth-form" disabled={busy}>
             {busy ? t('Please wait…') : mode === 'in' ? t('Sign in') : t('Create account')}
           </button>
-        </form>
-
-        <button
-          className="btn btn-ghost"
-          style={{ marginTop: 12 }}
-          onClick={() => {
-            setMode(mode === 'in' ? 'up' : 'in')
-            setError(null)
-            setNotice(null)
-          }}
-        >
-          {mode === 'in' ? t('New here? Create an account') : t('Already have an account? Sign in')}
-        </button>
-
-        <p style={{ fontSize: 11, color: 'var(--muted-3)', textAlign: 'center', marginTop: 22, lineHeight: 1.5 }}>
-          {t('Your progress syncs to your account across devices.')}
-        </p>
+        </footer>
       </div>
     </div>
   )
@@ -120,12 +145,12 @@ export function AuthScreen() {
 
 const inputStyle: React.CSSProperties = {
   width: '100%',
-  height: 52,
+  height: 48,
   borderRadius: 14,
-  border: '1px solid var(--line-2)',
-  background: 'var(--surface)',
-  padding: '0 16px',
-  fontSize: 16,
-  color: 'var(--ink)',
+  border: '1.5px solid #cbd5e1',
+  background: '#ffffff',
+  padding: '0 14px',
+  fontSize: 15,
+  color: '#0f172a',
   fontFamily: 'var(--ui)',
 }

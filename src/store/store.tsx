@@ -348,11 +348,38 @@ export function StoreProvider({
   })
   const latest = useRef(state)
   const [storageProblem, setStorageProblem] = useState(false)
+  const [storageBannerDismissed, setStorageBannerDismissed] = useState(false)
   const [syncStatus, setSyncStatus] = useState(userId ? 'pending' : 'pending')
   const initialPullDoneRef = useRef(false)
   const cloudSyncRunningRef = useRef(false)
   const dirtySincePullRef = useRef(false)
   const key = progressKey(userId)
+
+  const tryPersistQuietly = useCallback(
+    (payload: Persisted): boolean => {
+      try {
+        persistProgress(localStorage, key, payload)
+        return true
+      } catch {
+        // Attempt non-destructive cleanup of transient keys before warning the learner
+        try {
+          localStorage.removeItem(key + '.pending')
+          localStorage.removeItem(key + '.server-before-v2')
+          persistProgress(localStorage, key, payload)
+          return true
+        } catch {
+          try {
+            localStorage.setItem(key, JSON.stringify(payload))
+            return true
+          } catch {
+            return false
+          }
+        }
+      }
+    },
+    [key],
+  )
+
   const applyCloudHydration = useCallback(() => {
     const next = load(userId)
     const storedGraph = getLearnerGraphSnapshot()
@@ -365,6 +392,7 @@ export function StoreProvider({
     setReactState(hydrated)
     if (!initial) replaceLearnerGraph(hydrated.learnerGraph)
     setStorageProblem(false)
+    setStorageBannerDismissed(false)
   }, [userId, initial])
 
   const setState = useCallback(
@@ -373,22 +401,19 @@ export function StoreProvider({
       if (next === latest.current) return true
       const prevGraph = latest.current.learnerGraph
       const saved = { ...next, updatedAt: Date.now() }
-      try {
-        persistProgress(localStorage, key, saved)
-      } catch {
-        setStorageProblem(true)
-        return false
-      }
+      const savedOk = tryPersistQuietly(saved)
+      // Always advance in-memory learning state so a storage quota issue NEVER freezes a study session
       latest.current = saved
       if (!initial && saved.learnerGraph !== prevGraph) {
         replaceLearnerGraph(saved.learnerGraph)
       }
       setReactState(saved)
-      setStorageProblem(false)
+      setStorageProblem(!savedOk)
+      if (savedOk) setStorageBannerDismissed(false)
       if (initialPullDoneRef.current) dirtySincePullRef.current = true
-      return true
+      return savedOk
     },
-    [key, initial],
+    [tryPersistQuietly, initial],
   )
   // Keep standalone localStorage learnerGraph mirror aligned when running in browser mode.
   useEffect(() => {
@@ -431,12 +456,19 @@ export function StoreProvider({
   )
   // Import is non-destructive: account caches and pre-migration snapshots stay separate.
   useEffect(() => {
-    try {
-      persistProgress(localStorage, key, latest.current)
-    } catch {
-      setStorageProblem(true)
+    const ok = tryPersistQuietly(latest.current)
+    setStorageProblem(!ok)
+  }, [tryPersistQuietly])
+  useEffect(() => {
+    if (!storageProblem || storageBannerDismissed) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setStorageBannerDismissed(true)
+      }
     }
-  }, [key])
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [storageProblem, storageBannerDismissed])
   useEffect(() => {
     const receive = (event: StorageEvent) => {
       if (event.key !== key || !event.newValue) return
@@ -1183,29 +1215,52 @@ export function StoreProvider({
   return (
     <Ctx.Provider value={value}>
       {children}
-      {storageProblem && (
-        <div
-          className="storage-blocker"
-          role="alertdialog"
-          aria-modal="true"
+      {storageProblem && !storageBannerDismissed && (
+        <aside
+          className="storage-banner"
+          role="status"
+          aria-live="polite"
           aria-label={t('Progress could not be saved')}
         >
-          <div>
-            <h2>{t('Progress could not be saved')}</h2>
-            <p>{t('Your previous progress is safe. Free some storage before continuing.')}</p>
-            <button onClick={exportProgress}>{t('Export progress backup')}</button>
+          <div className="storage-banner-head">
+            <div>
+              <strong>{t('Progress could not be saved')}</strong>
+              <span>{t('Your previous progress is safe. Free some storage before continuing.')}</span>
+            </div>
             <button
+              type="button"
+              className="yulu-close-x is-dark"
+              aria-label="Tutup peringatan penyimpanan"
+              onClick={() => setStorageBannerDismissed(true)}
+            >
+              ✕
+            </button>
+          </div>
+          <div className="storage-banner-actions">
+            <button
+              type="button"
+              className="storage-banner-btn is-primary"
               onClick={() => {
-                try {
-                  persistProgress(localStorage, key, latest.current)
+                if (tryPersistQuietly(latest.current)) {
                   setStorageProblem(false)
-                } catch {}
+                  setStorageBannerDismissed(false)
+                }
               }}
             >
               {t('Try saving again')}
             </button>
+            <button type="button" className="storage-banner-btn" onClick={exportProgress}>
+              {t('Export progress backup')}
+            </button>
+            <button
+              type="button"
+              className="storage-banner-btn"
+              onClick={() => setStorageBannerDismissed(true)}
+            >
+              Nanti Saja · Lanjut Belajar
+            </button>
           </div>
-        </div>
+        </aside>
       )}
     </Ctx.Provider>
   )

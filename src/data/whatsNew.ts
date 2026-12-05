@@ -64,9 +64,80 @@ export interface AppRelease {
   items: readonly WhatsNewItem[]
 }
 
-export const LATEST_RELEASE_ID = '2026.12.02-v2.5'
+export const LATEST_RELEASE_ID = '2026.12.05-v2.6'
 
 export const APP_RELEASES: readonly AppRelease[] = [
+  {
+    id: '2026.12.05-v2.6',
+    versionShort: 'v2.6',
+    versionLabel: 'v2.6 · 5 Des 2026',
+    releasedAt: '2026-12-05',
+    headline: 'Belajar Tanpa Hambatan & Bebas Terjebak',
+    headlineEn: "What's New in Yulu · Zero-Friction Learning",
+    subheadline:
+      'Masuk langsung ke materi HSK dalam 1 ketukan tanpa popup penghalang, auto-save diam-diam setiap kartu, dan semua jendela bisa ditutup dengan cepat.',
+    subheadlineEn:
+      'Jump straight into HSK study in one tap with zero blocking popups, silent auto-save on every card, and reliable exits on every modal.',
+    items: [
+      {
+        id: 'zero-friction-entry',
+        badge: 'Diperbaiki',
+        badgeEn: 'Fixed',
+        title: 'Bebas Popup Penghalang Saat Mulai Belajar',
+        titleEn: 'Zero Blocking Popups on Launch',
+        description:
+          'Tidak ada lagi layar login, panduan, atau peringatan simpan yang tiba-tiba mengunci layar — langsung mulai belajar HSK dalam 1 ketukan.',
+        descriptionEn:
+          'No more sudden login, onboarding, or save popups locking the screen — jump straight into your HSK session in one tap.',
+        whereToFind: 'Beranda -> Langsung Ketuk Mulai Sesi',
+        whereToFindEn: 'Home -> Tap Start Session directly',
+        actionLabel: 'Mulai Belajar',
+        actionLabelEn: 'Start Learning',
+        route: 'home',
+        icon: 'spark',
+        accent: 'emerald',
+        audience: 'all',
+      },
+      {
+        id: 'silent-autosave-pill',
+        badge: 'Baru',
+        badgeEn: 'New',
+        title: 'Auto-Save Diam-Diam + Pill Sync di Header',
+        titleEn: 'Silent Auto-Save + Header Sync Pill',
+        description:
+          'Setiap kartu dan latihan tersimpan otomatis di perangkat. Buka panel Simpan & Sinkron hanya ketika kamu ingin ekspor, impor, atau ganti profil.',
+        descriptionEn:
+          'Every card auto-saves quietly on your device. Open the Save & Sync panel only when you want to sync, export, import, or switch profiles.',
+        whereToFind: 'Beranda -> Pill Tersimpan di pojok kanan atas',
+        whereToFindEn: 'Home -> Saved pill in the top bar',
+        actionLabel: 'Lihat Beranda',
+        actionLabelEn: 'Open Home',
+        route: 'home',
+        icon: 'chart',
+        accent: 'teal',
+        audience: 'all',
+      },
+      {
+        id: 'universal-escape-hatch',
+        badge: 'Diperbaiki',
+        badgeEn: 'Fixed',
+        title: 'Tombol ×, Esc & Nanti Saja di Semua Modal',
+        titleEn: '× Button, Esc & Later on Every Modal',
+        description:
+          'Setiap jendela dan lembar bawah kini punya tombol × jelas, bisa ditutup lewat latar gelap atau tombol Esc, dan tidak pernah terpotong di layar HP.',
+        descriptionEn:
+          'Every modal and bottom sheet now includes a clear × button, backdrop dismiss, Escape key support, and mobile-safe scrolling.',
+        whereToFind: 'Seluruh modal di Beranda, Materi & Profil',
+        whereToFindEn: 'All modals across Home, Materials & Profile',
+        actionLabel: 'Buka Materi',
+        actionLabelEn: 'Open Materials',
+        route: 'learn',
+        icon: 'book',
+        accent: 'amber',
+        audience: 'all',
+      },
+    ],
+  },
   {
     id: '2026.12.02-v2.5',
     versionShort: 'v2.5',

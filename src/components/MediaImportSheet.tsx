@@ -66,10 +66,19 @@ export function MediaImportSheet({
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose()
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        if (busy) {
+          abortRef.current?.abort()
+          abortRef.current = null
+          setBusy(false)
+        }
+        onClose()
+      }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [open, busy, onClose])
 
   useEffect(() => {
@@ -291,8 +300,14 @@ export function MediaImportSheet({
     <div
       className="song-sheet-scrim"
       role="presentation"
-      onClick={() => {
-        if (!busy) onClose()
+      onClick={(e) => {
+        if (e.target !== e.currentTarget) return
+        if (busy) {
+          abortRef.current?.abort()
+          abortRef.current = null
+          setBusy(false)
+        }
+        onClose()
       }}
     >
       <div
@@ -310,10 +325,16 @@ export function MediaImportSheet({
           </div>
           <button
             type="button"
-            className="focus-icon"
+            className="yulu-close-x"
             aria-label="Tutup panel impor"
-            disabled={busy}
-            onClick={onClose}
+            onClick={() => {
+              if (busy) {
+                abortRef.current?.abort()
+                abortRef.current = null
+                setBusy(false)
+              }
+              onClose()
+            }}
           >
             <CloseIcon size={18} />
           </button>
@@ -538,10 +559,18 @@ export function MediaImportSheet({
               </div>
             )}
 
-            <div className="imm-import-actions">
+            <div className="imm-import-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="yulu-modal-later-btn"
+                onClick={onClose}
+              >
+                Nanti Saja
+              </button>
               <button
                 type="button"
                 className="scene-primary-btn"
+                style={{ flex: '1 1 auto' }}
                 onClick={() => {
                   if (tab === 'url') void handleSubmitUrl()
                   else void handleSubmitUpload()

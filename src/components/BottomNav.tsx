@@ -199,7 +199,7 @@ export const BottomNav = forwardRef<
           type="button"
           className={`desktop-sync-pill is-${syncStatus}`}
           onClick={onSyncNow}
-          disabled={!onSyncNow || syncStatus === 'pending'}
+          disabled={!onSyncNow}
           title={syncLabel}
         >
           <span className="desktop-sync-dot" aria-hidden="true" />

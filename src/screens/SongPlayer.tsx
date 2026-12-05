@@ -641,6 +641,19 @@ export function ImmersionPlayer({
     }
   }
 
+  useEffect(() => {
+    if (!selectedToken) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        handleClosePopover()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [selectedToken, autoResumeOnClose, activeLineIdx])
+
   function handleRepeatPopoverLine() {
     if (!selectedToken) return
     const targetIdx = selectedToken.lineIdx
@@ -1029,7 +1042,9 @@ export function ImmersionPlayer({
         <div
           className="song-sheet-scrim"
           role="presentation"
-          onClick={handleClosePopover}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) handleClosePopover()
+          }}
         >
           <div
             className="song-sheet imm-word-popover"
@@ -1049,17 +1064,27 @@ export function ImmersionPlayer({
                   <span className="song-sheet-tag">{selectedToken.token.hskTag}</span>
                 )}
               </div>
-              <button
-                type="button"
-                className="scene-mini-audio-btn"
-                onClick={() => {
-                  unlockSpeech()
-                  void speak(selectedToken.token.zh, { rate: -15, key: `song-tok-${selectedToken.token.zh}` })
-                }}
-              >
-                <VolumeIcon size={15} />
-                <span>Dengar</span>
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  type="button"
+                  className="scene-mini-audio-btn"
+                  onClick={() => {
+                    unlockSpeech()
+                    void speak(selectedToken.token.zh, { rate: -15, key: `song-tok-${selectedToken.token.zh}` })
+                  }}
+                >
+                  <VolumeIcon size={15} />
+                  <span>Dengar</span>
+                </button>
+                <button
+                  type="button"
+                  className="yulu-close-x"
+                  aria-label="Tutup detail kata"
+                  onClick={handleClosePopover}
+                >
+                  <CloseIcon size={18} />
+                </button>
+              </div>
             </div>
 
             {/* Clean 2-tab switch: Arti & Konteks | Urutan Goresan (hanzi-writer) */}
@@ -1130,6 +1155,13 @@ export function ImmersionPlayer({
                 onClick={handleRepeatPopoverLine}
               >
                 ↺ Ulangi Baris Ini
+              </button>
+              <button
+                type="button"
+                className="yulu-modal-later-btn"
+                onClick={handleClosePopover}
+              >
+                Tutup
               </button>
             </div>
           </div>

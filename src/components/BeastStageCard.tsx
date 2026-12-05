@@ -27,7 +27,7 @@ import { useCoupleProfile } from '../lib/coupleProfile'
 import { readHsk1Progress, subscribeHsk1Progress } from '../lib/hsk1'
 import { readHistory, type HistoryEvent } from '../lib/history'
 import { dayKey, useStore } from '../store/store'
-import { ChevronDown, ChevronLeft, ChevronRight, SparklesIcon } from './Icons'
+import { ChevronDown, ChevronLeft, ChevronRight, CloseIcon, SparklesIcon } from './Icons'
 import { SealedBeastSilhouette } from './SealedBeastSilhouette'
 import '../styles/beast-stage.css'
 
@@ -82,6 +82,19 @@ export function BeastStageCard({
       unsubHsk1()
     }
   }, [])
+
+  useEffect(() => {
+    if (!pickerOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        setPickerOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [pickerOpen])
 
   const evalRes = useMemo(
     () =>
@@ -441,10 +454,12 @@ export function BeastStageCard({
           role="dialog"
           aria-modal="true"
           aria-label="Pilih Latar Kartu Kolektor"
-          onClick={() => setPickerOpen(false)}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPickerOpen(false)
+          }}
         >
           <div className="beast-picker-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="beast-picker-head">
+            <header className="beast-picker-head">
               <div>
                 <strong>
                   Koleksi Kartu Stage ({evalRes.unlockedStageIds.length}/{BEAST_STAGES.length})
@@ -454,35 +469,51 @@ export function BeastStageCard({
                   {BEAST_STAGES.length - FREE_BEAST_STAGE_IDS.length} kartu terbuka dari pencapaian HSK nyata
                 </div>
               </div>
-              <button type="button" className="beast-chip-btn" onClick={() => setPickerOpen(false)}>
-                Tutup
+              <button
+                type="button"
+                className="yulu-close-x"
+                aria-label="Tutup koleksi latar"
+                onClick={() => setPickerOpen(false)}
+              >
+                <CloseIcon size={18} />
               </button>
+            </header>
+            <div className="beast-picker-body">
+              <div className="beast-picker-grid">
+                {BEAST_STAGES.map((st) => {
+                  const unlocked = evalRes.unlockedStageIds.includes(st.id)
+                  const isSelected = activeStage.id === st.id
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      disabled={!unlocked}
+                      className={`beast-stage-option${isSelected ? ' is-active' : ''}${!unlocked ? ' is-locked' : ''}`}
+                      onClick={() => {
+                        writeBeastPrefs({ stageId: st.id })
+                        setPickerOpen(false)
+                      }}
+                    >
+                      <div className="beast-stage-preview" style={{ background: st.previewGradient }}>
+                        <span>{st.cardCode}</span>
+                        <span>{unlocked ? RARITY_TAG[st.rarity] : '🔒'}</span>
+                      </div>
+                      <div className="beast-stage-name">{st.name}</div>
+                      <div className="beast-stage-desc">{st.tagline}</div>
+                    </button>
+                  )
+                })}
+              </div>
             </div>
-            <div className="beast-picker-grid">
-              {BEAST_STAGES.map((st) => {
-                const unlocked = evalRes.unlockedStageIds.includes(st.id)
-                const isSelected = activeStage.id === st.id
-                return (
-                  <button
-                    key={st.id}
-                    type="button"
-                    disabled={!unlocked}
-                    className={`beast-stage-option${isSelected ? ' is-active' : ''}${!unlocked ? ' is-locked' : ''}`}
-                    onClick={() => {
-                      writeBeastPrefs({ stageId: st.id })
-                      setPickerOpen(false)
-                    }}
-                  >
-                    <div className="beast-stage-preview" style={{ background: st.previewGradient }}>
-                      <span>{st.cardCode}</span>
-                      <span>{unlocked ? RARITY_TAG[st.rarity] : '🔒'}</span>
-                    </div>
-                    <div className="beast-stage-name">{st.name}</div>
-                    <div className="beast-stage-desc">{st.tagline}</div>
-                  </button>
-                )
-              })}
-            </div>
+            <footer className="beast-picker-foot">
+              <button
+                type="button"
+                className="yulu-modal-later-btn"
+                onClick={() => setPickerOpen(false)}
+              >
+                Nanti Saja
+              </button>
+            </footer>
           </div>
         </div>
       )}

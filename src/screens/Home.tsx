@@ -60,6 +60,8 @@ export function Home({
   onHsk1Recall,
   onProgress,
   onOpenOnboarding,
+  onOpenSaveProgress,
+  onOpenAccountSwitch,
   onOpenCouple,
   onStartRescue,
   onOpenScene,
@@ -88,6 +90,8 @@ export function Home({
   onHsk1Recall?: () => void
   onProgress?: () => void
   onOpenOnboarding?: () => void
+  onOpenSaveProgress?: () => void
+  onOpenAccountSwitch?: () => void
   onOpenCouple?: (sub?: 'ping' | 'play' | 'coop', costudy?: boolean) => void
   onStartRescue?: (rescueId?: string | null, senderName?: string) => void
   onOpenScene?: (sceneId: string) => void
@@ -208,6 +212,18 @@ export function Home({
       <div className="home-topbar">
         <CourseBack />
         <div className="home-topbar-actions">
+          {onOpenSaveProgress && (
+            <button
+              type="button"
+              className={`home-sync-pill is-${s.syncStatus}`}
+              onClick={onOpenSaveProgress}
+              aria-label="Simpan & Sinkron Progress"
+              title="Progres otomatis tersimpan · Klik untuk sinkron atau cadangan"
+            >
+              <span className="home-sync-dot" aria-hidden="true" />
+              <span>{s.syncStatus === 'pending' ? 'Sinkron…' : 'Tersimpan'}</span>
+            </button>
+          )}
           <StudyMusic compact />
           {onOpenOnboarding && (
             <button type="button" className="home-guide-btn" onClick={onOpenOnboarding}>
@@ -223,6 +239,7 @@ export function Home({
         openSheetExternal={coupleSheetOpen}
         onCloseExternal={() => setCoupleSheetOpen(false)}
         onOpenCouple={onOpenCouple ? () => onOpenCouple('ping') : undefined}
+        onOpenAccountSwitch={onOpenAccountSwitch}
         unreadOverride={coupleRoom?.unreadCount}
         partnerOnline={Boolean(coupleRoom?.presence.partnerOnline)}
       />

@@ -105,18 +105,20 @@ import type { Hsk1NodeId } from './lib/hsk1Srs'
 import { CourseProvider } from './lib/course'
 import { CoupleAuthGate } from './components/CoupleAuthGate'
 import { OnboardingModal } from './components/OnboardingModal'
+import { SaveProgressModal } from './components/SaveProgressModal'
 import { WhatsNewSheet } from './components/WhatsNewSheet'
 import { LATEST_RELEASE_ID, type WhatsNewRoute } from './data/whatsNew'
-import { useCoupleGate } from './lib/coupleAuth'
+import { COUPLE_GATE_EVENT } from './lib/coupleAuth'
 import { switchCoupleWorkspace, useCoupleProfile } from './lib/coupleProfile'
 import { SW_UPDATE_READY_EVENT } from './lib/pwa'
 import { isQaSandboxMode, readQaSandboxTrackOverride } from './lib/qaSandbox'
 import { enforceRenitaResetEpoch } from './lib/renitaIsolation'
-import { isOnboardingDone, markOnboardingDone } from './lib/onboarding'
+import { markOnboardingDone } from './lib/onboarding'
 import {
+  getLatestRelease,
+  hasUnseenRelease,
   markReleaseSeen,
   readWhatsNewQueryParam,
-  shouldAutoOpenWhatsNew,
 } from './lib/whatsNew'
 import { DAILY_GOAL, dayKey, load, normalize, useStore, StoreProvider, type Persisted, type PathNode } from './store/store'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
@@ -167,7 +169,11 @@ function Shell() {
   const [overlay, setOverlay] = useState<Overlay>(null)
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [whatsNewOpen, setWhatsNewOpen] = useState(false)
+  const [saveProgressOpen, setSaveProgressOpen] = useState(false)
+  const [accountModalOpen, setAccountModalOpen] = useState(false)
+  const [authModalOpen, setAuthModalOpen] = useState(false)
   const [swUpdateReady, setSwUpdateReady] = useState(false)
+  const [unseenReleaseBanner, setUnseenReleaseBanner] = useState(() => hasUnseenRelease(activeId))
   const [beastPrefs, setBeastPrefs] = useState(readBeastPrefs)
   const [hsk1Progress, setHsk1Progress] = useState(readHsk1Progress)
   const [evolutionTick, setEvolutionTick] = useState(0)
@@ -286,16 +292,28 @@ function Shell() {
   }, [activeId, names, onboardingOpen, store.today.lessons, store.today.cards, hsk1Progress.unitsDone.length])
 
   useEffect(() => {
-    if (!isOnboardingDone(activeId)) {
-      setOnboardingOpen(true)
-    } else {
-      setOnboardingOpen(false)
-    }
+    // Zero-friction entry: NEVER auto-open blocking Onboarding or Auth popups on mount.
+    // Users open Panduan or Simpan Progress only when they explicitly tap it.
+    setOnboardingOpen(false)
+    setUnseenReleaseBanner(hasUnseenRelease(activeId))
     setRevealPayload(null)
     setBeastPrefs(readBeastPrefs())
     setHsk1Progress(readHsk1Progress())
     hydrateSavedSongWords(registerVocab)
   }, [activeId])
+
+  useEffect(() => {
+    const onCoupleGate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ unlocked?: boolean }>).detail
+      if (detail?.unlocked === false) {
+        setAccountModalOpen(true)
+      } else if (detail?.unlocked === true) {
+        setAccountModalOpen(false)
+      }
+    }
+    window.addEventListener(COUPLE_GATE_EVENT, onCoupleGate)
+    return () => window.removeEventListener(COUPLE_GATE_EVENT, onCoupleGate)
+  }, [])
 
   useEffect(() => {
     hydrateSavedSongWords(registerVocab)
@@ -327,31 +345,24 @@ function Shell() {
     }
   }, [])
 
-  // Auto-open "What's New" once per unseen release (never interrupts onboarding, sessions, or Beast reveal)
+  // Only auto-open "What's New" if ?whatsnew=1 is explicitly requested (never blocks fresh learning sessions!).
+  // Unseen releases surface as a subtle, permanently dismissible non-blocking pill instead.
   useEffect(() => {
     const forceQuery = readWhatsNewQueryParam()
-    if (
-      shouldAutoOpenWhatsNew({
-        memberId: activeId,
-        onboardingOpen,
-        hasActiveOverlay: open,
-        hasRevealOpen: revealPayload !== null,
-        forceQueryParam: forceQuery,
-      })
-    ) {
+    if (forceQuery && !revealPayload) {
       setWhatsNewOpen(true)
-      if (forceQuery && typeof window !== 'undefined') {
+      if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search)
         params.delete('whatsnew')
         const q = params.toString()
         window.history.replaceState({}, '', q ? `${window.location.pathname}?${q}` : window.location.pathname)
       }
     }
-  }, [activeId, onboardingOpen, open, revealPayload])
+  }, [activeId, revealPayload])
 
-  // Sudden Pokémon-style reveal mid-study whenever earned XP crosses a new level threshold
+  // Reveal new evolution cleanly on Home (never interrupts an active study overlay or onboarding)
   useEffect(() => {
-    if (onboardingOpen) return
+    if (onboardingOpen || open) return
     const evalRes = evaluateBeastProgress({
       track: member.track,
       mastery: store.mastery,
@@ -521,12 +532,20 @@ function Shell() {
     markReleaseSeen(activeId, LATEST_RELEASE_ID)
     setWhatsNewOpen(false)
     setSwUpdateReady(false)
+    setUnseenReleaseBanner(false)
+  }
+
+  function dismissReleaseBanner() {
+    markReleaseSeen(activeId, LATEST_RELEASE_ID)
+    setSwUpdateReady(false)
+    setUnseenReleaseBanner(false)
   }
 
   function navigateFromWhatsNew(route: WhatsNewRoute) {
     markReleaseSeen(activeId, LATEST_RELEASE_ID)
     setWhatsNewOpen(false)
     setSwUpdateReady(false)
+    setUnseenReleaseBanner(false)
     switch (route) {
       case 'songs':
         setOverlay({ kind: 'song-hub' })
@@ -661,6 +680,8 @@ function Shell() {
               onHsk1Recall={() => setOverlay({ kind: 'hsk1-recall' })}
               onProgress={() => setTab('stats')}
               onOpenOnboarding={() => setOnboardingOpen(true)}
+              onOpenSaveProgress={() => setSaveProgressOpen(true)}
+              onOpenAccountSwitch={() => setAccountModalOpen(true)}
               onOpenCouple={(sub, cs) => openCouple(sub ?? 'ping', Boolean(cs))}
               onStartRescue={(rescueId, senderName) => setOverlay({ kind: 'rescue', rescueId, senderName })}
               onOpenScene={(sceneId) => setOverlay({ kind: 'scene', sceneId })}
@@ -720,6 +741,8 @@ function Shell() {
             <Profile
               onOpenOnboarding={() => setOnboardingOpen(true)}
               onOpenWhatsNew={() => setWhatsNewOpen(true)}
+              onOpenSaveProgress={() => setSaveProgressOpen(true)}
+              onOpenAccountSwitch={() => setAccountModalOpen(true)}
             />
           )}
         </Suspense>
@@ -733,7 +756,7 @@ function Shell() {
         coupleUnread={coupleRoom?.unreadCount ?? 0}
         partnerOnline={Boolean(coupleRoom?.presence.partnerOnline)}
         onSyncNow={() => {
-          void store.syncNow()
+          setSaveProgressOpen(true)
         }}
       />
       <AudioStatus hidden={open} />
@@ -931,18 +954,49 @@ function Shell() {
           setOnboardingOpen(false)
         }}
       />
-      {swUpdateReady && !whatsNewOpen && !onboardingOpen && !open && !revealPayload && (
-        <button
-          type="button"
-          className="wn-update-pill"
-          onClick={() => {
-            setSwUpdateReady(false)
-            setWhatsNewOpen(true)
-          }}
-        >
-          <span>✨ Pembaruan siap · Ketuk untuk lihat</span>
-        </button>
+      <SaveProgressModal
+        open={saveProgressOpen}
+        onClose={() => setSaveProgressOpen(false)}
+        onOpenAccountSwitch={() => setAccountModalOpen(true)}
+        onOpenCloudLogin={isAuthEnabled ? () => setAuthModalOpen(true) : undefined}
+      />
+      {accountModalOpen && (
+        <CoupleAuthGate
+          onUnlocked={() => setAccountModalOpen(false)}
+          onClose={() => setAccountModalOpen(false)}
+        />
       )}
+      {authModalOpen && <AuthScreen onClose={() => setAuthModalOpen(false)} />}
+      {(swUpdateReady || unseenReleaseBanner) &&
+        !whatsNewOpen &&
+        !onboardingOpen &&
+        !saveProgressOpen &&
+        !accountModalOpen &&
+        !authModalOpen &&
+        !open &&
+        !revealPayload && (
+          <div className="wn-update-pill-wrap" role="status">
+            <button
+              type="button"
+              className="wn-update-pill-open"
+              onClick={() => {
+                setSwUpdateReady(false)
+                setUnseenReleaseBanner(false)
+                setWhatsNewOpen(true)
+              }}
+            >
+              <span>✨ Baru {getLatestRelease().versionShort} · Lihat pembaruan</span>
+            </button>
+            <button
+              type="button"
+              className="wn-update-pill-dismiss"
+              aria-label="Tutup pemberitahuan pembaruan"
+              onClick={dismissReleaseBanner}
+            >
+              ✕
+            </button>
+          </div>
+        )}
       <WhatsNewSheet
         open={whatsNewOpen && !revealPayload}
         onClose={closeWhatsNew}
@@ -1005,16 +1059,15 @@ function Splash() {
 
 function Root({ cloudProfile }: { cloudProfile: string }) {
   const { ready, session } = useAuth()
-  // No Supabase configured → original local-only app with couple cloud-sync profile.
-  if (!isAuthEnabled) {
+  // Zero-friction learning: never force-block learners behind a full-screen login wall.
+  // Progress auto-saves quietly to localStorage; cloud account sign-in is opt-in via Simpan Progress / Profile.
+  if (!isAuthEnabled || !ready || !session) {
     return (
       <StoreProvider cloudProfile={cloudProfile}>
         <Shell />
       </StoreProvider>
     )
   }
-  if (!ready) return <Splash />
-  if (!session) return <AuthScreen />
   return (
     <AuthedStore userId={session.user.id}>
       <Shell />
@@ -1039,15 +1092,11 @@ export default function App() {
     }
   }
   const { activeId, member } = useCoupleProfile()
-  const gateUnlocked = useCoupleGate()
   useEffect(() => {
     if (typeof document === 'undefined') return
     document.documentElement.dataset.member = activeId
     document.body.dataset.member = activeId
   }, [activeId])
-  if (!isAuthEnabled && !gateUnlocked) {
-    return <CoupleAuthGate />
-  }
   return (
     <AuthProvider>
       <CourseProvider key={`course-${activeId}`}>

@@ -90,10 +90,14 @@ export function BeastRevealOverlay({
   useEffect(() => {
     if (!payload) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        onClose()
+      }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [payload, onClose])
 
   const cardStyle = useMemo(() => {
@@ -148,6 +152,9 @@ export function BeastRevealOverlay({
       aria-modal="true"
       aria-label={`${beast.zhName} ${beast.name}`}
       style={cardStyle}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
     >
       <div className="lr-flash" aria-hidden="true" />
       <div className="lr-godrays" aria-hidden="true" />

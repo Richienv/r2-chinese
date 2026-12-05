@@ -20,9 +20,13 @@ import '../styles/profile.css'
 export function Profile({
   onOpenOnboarding,
   onOpenWhatsNew,
+  onOpenSaveProgress,
+  onOpenAccountSwitch,
 }: {
   onOpenOnboarding?: () => void
   onOpenWhatsNew?: () => void
+  onOpenSaveProgress?: () => void
+  onOpenAccountSwitch?: () => void
 } = {}) {
   const s = useStore()
   const { user, signOut } = useAuth()
@@ -143,10 +147,22 @@ export function Profile({
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={() => lockCoupleGate()}
+            onClick={() => {
+              if (onOpenAccountSwitch) onOpenAccountSwitch()
+              else lockCoupleGate()
+            }}
           >
-            🔐 Kunci / Layar Masuk
+            🔐 Ganti Akun / Masuk
           </button>
+          {onOpenSaveProgress && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={onOpenSaveProgress}
+            >
+              ☁️ Simpan &amp; Sinkron Progres
+            </button>
+          )}
           {onOpenOnboarding && (
             <button
               type="button"
