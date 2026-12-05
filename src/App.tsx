@@ -191,12 +191,21 @@ function Shell() {
 
   useEffect(() => {
     void refreshCoupleRoom()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && tab !== 'couple') {
+        void refreshCoupleRoom()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible' && tab !== 'couple') {
         void refreshCoupleRoom()
       }
-    }, 25_000)
-    return () => window.clearInterval(timer)
+    }, 180_000)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      window.clearInterval(timer)
+    }
   }, [refreshCoupleRoom, tab])
 
   useEffect(() => {
@@ -212,7 +221,7 @@ function Shell() {
     beat()
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') beat()
-    }, 30_000)
+    }, 180_000)
     return () => window.clearInterval(timer)
   }, [activeId, tab])
 

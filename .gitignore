@@ -7,6 +7,8 @@ dist
 .DS_Store
 tsconfig.tsbuildinfo
 .vercel
+.wrangler
+.cloudflare
 .cache/
 public/study-lofi.m4a
 .env*

@@ -69,7 +69,7 @@ export function CoupleHub({
     void refresh()
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void refresh()
-    }, 30_000)
+    }, 180_000)
     return () => window.clearInterval(timer)
   }, [refresh])
 
